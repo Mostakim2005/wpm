@@ -61,7 +61,7 @@
 
 ## 2. Do-Not-Touch Engineering Landmines (`Traps`)
 
-> **1-Line Summary:** All twelve protected `[TRAP: ...]` invariants live in [engineering-traps.md](modules/engineering-traps.md) to keep file sizes lean and search-first.
+> **1-Line Summary:** All twelve protected engineering trap invariants live in [engineering-traps.md](modules/engineering-traps.md) to keep file sizes lean and search-first.
 
 * `[TRAP: SettingsWindow-Initialization-Order]` — Construct `_tempSettings` before `InitializeComponent()`.
 * `[TRAP: Assembly-Qualified-Pack-URIs]` — Always use `/WPMOverlay;component/` pack URIs.

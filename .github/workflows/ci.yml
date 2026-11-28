@@ -187,7 +187,7 @@ jobs:
                       for rm in ref_re.finditer(line):
                           slug = rm.group(2)
                           tag_id = f"{rm.group(1)}: {slug}"
-                          if slug == "Slug" or "<" in slug or (slug.startswith("Descriptive-") and tag_id not in defined_ids):
+                          if slug in ("Slug", "...") or "<" in slug or (slug.startswith("Descriptive-") and tag_id not in defined_ids):
                               continue
                           if tag_id not in defined_ids:
                               errors.append(f"{rel}:{idx + 1} broken cross-link [{tag_id}] (not defined in docs/)")

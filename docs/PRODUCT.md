@@ -135,5 +135,5 @@
 
 ## 3. Planned Features & App-Merge Wishlist
 
-> **1-Line Summary:** No unimplemented wishlist items pending; add new `### [WISHLIST: ...]` blocks here before future work.
+> **1-Line Summary:** No unimplemented wishlist items pending; add new `### [WISHLIST: <Slug>] | Aliases: ...` blocks here before future work.
 * **Current Wishlist:** Empty.
