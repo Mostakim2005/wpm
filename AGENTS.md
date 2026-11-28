@@ -2,34 +2,40 @@
 > **Notice:** This project inherits user persona, confirmation gates, and documentation blueprints from the global master `AGENTS.md`. Do not duplicate those rules here.
 
 ## 1. Project Tech Stack & Environment
-* **Runtime / Language:** C# / .NET 8 (`net8.0-windows`)
-* **Framework / Host:** WPF (`<UseWPF>true</UseWPF>`) + Windows Forms (`<UseWindowsForms>true</UseWindowsForms>` strictly for system tray `NotifyIcon`)
-* **Target OS / Build Output:** Windows 10/11 x64 portable single-file `.exe` (`artifacts/publish/WPMOverlay.exe`)
+* **Project Name:** `WPM Overlay`
+* **Runtime / Language:** C# / .NET 8 (`net8.0-windows`, `<ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>`)
+* **Framework / Host:** WPF (`<UseWPF>true</UseWPF>`) + Windows Forms (`<UseWindowsForms>true</UseWindowsForms>` strictly for system tray `NotifyIcon` and `ColorDialog`)
+* **Target OS / Build Output:** Windows 10/11 x64 portable single-file `.exe` (`WPMOverlay-v*-Portable.exe`) and lightweight framework-dependent `.exe` (`WPMOverlay-v*-FrameworkDependent.exe`)
 
 ## 2. Mandatory Verification & Build Commands
-* **Build Solution:** `dotnet build WPMOverlay.sln -c Release`
-* **Test Suite:** `dotnet test WPMOverlay.sln -c Release`
+* **Build Solution:** `dotnet build WPMOverlay.sln -c Release --no-restore`
+* **Test Suite:** `dotnet test WPMOverlay.sln -c Release --no-build`
+* **Vulnerability Scan:** `dotnet list WPMOverlay.sln package --vulnerable --include-transitive`
 * **Run App:** `dotnet run --project src/WPMOverlay/WPMOverlay.csproj`
 * **Portable Exe Publish:** `dotnet publish src/WPMOverlay/WPMOverlay.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o artifacts/publish`
 
 ## 3. Repository Directory Structure & Conventions
 * `src/WPMOverlay/` — C# .NET 8 WPF application:
   * `Models/` — `AppSettings.cs`, `TypingSession.cs`, `StatsSummary.cs`, `KeystrokeRecord.cs`, `MetricsSnapshot.cs`.
-  * `Services/` — `KeyboardHook.cs` (`WH_KEYBOARD_LL`), `TypingEngine.cs` (rolling buffers & anti-spam), `DatabaseService.cs` (SQLite local storage), `ThemeManager.cs` (dynamic token engine), `SettingsService.cs`, `StartupManager.cs`.
-  * `Views/` — `MainWindow.xaml` (floating HUD overlay), `SettingsWindow.xaml`, `HistoryWindow.xaml`.
-* `tests/WPMOverlay.Tests/` — xUnit regression test suite (isolated temp-path tests covering rolling WPM, sustained bursts, accuracy penalties, anti-spam, keyboard hook filtering, SQL/CSV/timezone regressions, token engine, and BAML safety).
-* `docs/` — Core Search-First documentation suite:
-  * `PRODUCT.md` — Permanent source of truth for user intentions, active feature checklist, and merge wishlist.
-  * `ARCHITECTURE.md` — Visual Mermaid diagrams, tech stack rationale, subsystem mechanics, and extension recipes.
-  * `DECISIONS_AND_TRAPS.md` — Architectural pivots and engineering landmines.
-  * `VISUAL_GUIDE.html` — Interactive browser dashboard rendering intentions, Mermaid diagrams, decisions, and landmines visually.
-* `.github/workflows/` — `ci.yml` (automated testing) and `release.yml` (tag-triggered portable `.exe` releases).
+  * `Services/` — `KeyboardHook.cs` (`WH_KEYBOARD_LL`), `TypingEngine.cs`, `DatabaseService.cs`, `ThemeManager.cs`, `SettingsService.cs`, `StartupManager.cs`, `TrayIconService.cs`, `AppLogger.cs`.
+  * `Styles/` — `SharedStyles.xaml` (shared tokenized WPF control templates & `DynamicComboBoxStyle`).
+  * `Views/` — `MainWindow.xaml` (full + Mini Pill floating HUD), `SettingsWindow.xaml`, `HistoryWindow.xaml`.
+* `tests/WPMOverlay.Tests/` — xUnit regression test suite (`TypingEngineTests.cs`, `AuditRegressionTests.cs`).
+* `docs/` — Search-First markdown documentation (`PRODUCT.md`, `ARCHITECTURE.md`, `DECISIONS_AND_TRAPS.md`, `modules/engineering-traps.md`).
+* `preview/` — `visual-guide.html` (interactive browser dashboard).
+* `.github/workflows/` — `ci.yml` (tests, NuGet CVE scan, UTF-8/doc parity) and `release.yml` (tag-triggered portable & framework-dependent `.exe` releases).
 
-## 4. Repository-Specific Engineering Traps
-* **TRAP 1: SettingsWindow BAML Initialization Order** — Never construct `_tempSettings` after `InitializeComponent()`, and never remove `_isInitializing` / null checks from slider handlers in `SettingsWindow.xaml.cs`.
-* **TRAP 2: DynamicResource for All Theme Tokens** — Never hardcode colors or use `StaticResource` for brushes. All nine themes morph dynamically; static resources cause contrast inversions on theme changes.
-* **TRAP 3: Zero-Latency Low-Level Keyboard Hook** — `KeyboardHook.HookCallback` must remain minimal, non-blocking, and always call `CallNextHookEx`. Offload all calculations and SQLite writes to background timers.
-* **TRAP 4: Assembly-Qualified Pack URIs** — Always use `pack://application:,,,/WPMOverlay;component/app_icon.ico` for embedded icons to avoid test runner crashes (`testhost.exe`).
-* **TRAP 5: WPF-WinForms Type Collisions** — Keep explicit type aliases (`WpfApplication`, `WpfColor`, `WpfMessageBox`, `WpfSaveFileDialog`) whenever referencing shared types across WPF and WinForms.
-* **TRAP 6: ComboBox Popup Tokenization** — Always use `DynamicComboBoxStyle` for dropdowns; native WPF combo popups render hardcoded white surfaces that fail contrast in dark themes.
-* **TRAP 7: Tag-Triggered Releases Only** — Never commit compiled binary executables into git. The portable executable is built by GitHub Actions on version tags (`v*`).
+## 4. Repository-Specific Engineering Traps (1-Line Pointers)
+* `[TRAP: SettingsWindow-Initialization-Order]` — Construct `_tempSettings` before `InitializeComponent()`, keeping `_isInitializing` guards.
+* `[TRAP: WCAG-Contrast-Solver-And-Tokenized-Controls]` — Use `DynamicResource` brushes from `ThemeManager.ComputeTokens` and `Styles/SharedStyles.xaml`; never hardcode colors.
+* `[TRAP: Low-Level-Hook-Must-Never-Block]` — Keep `KeyboardHook.HookCallback` O(1), non-blocking, and always call `CallNextHookEx`.
+* `[TRAP: Sticky-Modifier-UIPI-SelfHeal]` — Preserve `HealStaleModifiers` and `AltGr` (`LCtrl+RAlt`) exclusions.
+* `[TRAP: Idle-Loop-Zero-Wakeup-Invariant]` — Keep `TypingEngine` calc loop sleeping immediately when idle.
+* `[TRAP: Config-Corrupt-Backup-Before-Reset]` — Never overwrite `config.json` on `IOException`; back up corrupt JSON before reset.
+* `[TRAP: Assembly-Qualified-Pack-URIs]` — Always use `pack://application:,,,/WPMOverlay;component/...` pack URIs.
+* `[TRAP: WPF-WinForms-Type-Collisions]` — Keep explicit `Wpf*` and `Forms` type aliases.
+* `[TRAP: ComboBox-Popup-Tokenization]` — Always apply `DynamicComboBoxStyle` from `Styles/SharedStyles.xaml`.
+* `[TRAP: Auto-Hide-Grace-Timer]` — Route all auto-hides through `_autoHideGraceTimer` and guard `_isContextMenuOpen`.
+* `[TRAP: Anti-Spam-Filter-Thresholds]` — Do not loosen anti-spam thresholds without regression tests.
+* `[TRAP: SQLite-WAL-Sidecar-Files]` — Account for `-wal`/`-shm` sidecars and use `DatabaseService.BackupDatabase`.
+* `[DECISION: Source-Only-Repo-With-Tag-Releases]` — Never commit compiled `.exe` binaries into git.

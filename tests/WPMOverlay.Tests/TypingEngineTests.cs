@@ -49,7 +49,7 @@ namespace WPMOverlay.Tests
 
             settings.ApplyThemePreset("LightBlue");
             Assert.Equal("#F5F0F6FC", settings.BackgroundHex);
-            Assert.Equal("#0284C7", settings.AccentHex);
+            Assert.Equal("#0369A1", settings.AccentHex);
             Assert.Equal("#0F172A", settings.TextPrimaryHex);
 
             settings.ApplyThemePreset("Glassmorphism");
@@ -66,7 +66,7 @@ namespace WPMOverlay.Tests
 
             settings.ApplyThemePreset("CyberpunkNeon");
             Assert.Equal("#EE110E1F", settings.BackgroundHex);
-            Assert.Equal("#F43F5E", settings.AccentHex);
+            Assert.Equal("#FB7185", settings.AccentHex);
 
             settings.ApplyThemePreset("EmeraldTerminal");
             Assert.Equal("#F0051B11", settings.BackgroundHex);

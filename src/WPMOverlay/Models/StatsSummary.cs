@@ -9,6 +9,7 @@ namespace WPMOverlay.Models
         public double LastSession15sWpm { get; set; }
         public double LastSession30sWpm { get; set; }
         public double LastSession60sWpm { get; set; }
+        public double LastSessionAccuracy { get; set; } = 100.0;
         public double TotalWordsTyped { get; set; }
         public int TotalSessions { get; set; }
     }

@@ -26,6 +26,7 @@ namespace WPMOverlay.Services
         private CancellationTokenSource? _loopCts;
         private Task? _loopTask;
         private bool _disposed;
+        private bool _isPaused;
 
         private readonly List<KeystrokeRecord> _rollingBuffer = new();
 
@@ -67,6 +68,7 @@ namespace WPMOverlay.Services
         public double Current5mWpm { get; private set; } = 0;
         public double CurrentAccuracy { get; private set; } = 100;
         public bool IsTypingActive => Volatile.Read(ref _isSessionActive);
+        public bool IsPaused => Volatile.Read(ref _isPaused);
 
         // Overall Records
         public StatsSummary CachedSummary { get; private set; } = new();
@@ -80,15 +82,25 @@ namespace WPMOverlay.Services
             KeyboardHook hook,
             DatabaseService database,
             SettingsService settingsService,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            bool deferInitialSummary = false)
         {
             _hook = hook;
             _database = database;
             _settingsService = settingsService;
             _timeProvider = timeProvider ?? TimeProvider.System;
 
-            // Load initial records from SQLite
-            RefreshStatsSummary();
+            if (!deferInitialSummary)
+            {
+                try
+                {
+                    RefreshStatsSummary();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.LogError("TypingEngine.InitSummary", ex);
+                }
+            }
 
             _hook.KeyPressed += OnKeyPressed;
         }
@@ -97,10 +109,15 @@ namespace WPMOverlay.Services
         {
             if (_disposed) return;
 
+            _hook.GlobalHotkeysEnabled = _settingsService.CurrentSettings.GlobalHotkeyEnabled;
             _hook.Start();
 
             if (_loopCts == null)
             {
+                // Drain any leftover wake token from a prior Stop() before starting loop
+                while (_wakeSignal.Wait(0)) { }
+                Interlocked.Exchange(ref _isIdleSleeping, 0);
+
                 _loopCts = new CancellationTokenSource();
                 _loopTask = Task.Run(() => RunCalcLoopAsync(_loopCts.Token));
             }
@@ -129,7 +146,7 @@ namespace WPMOverlay.Services
             TypingSession? completedSession = null;
             lock (_lock)
             {
-                DrainPendingKeysLocked(out _);
+                DrainPendingKeysLocked(_timeProvider.GetTimestamp(), out _);
                 if (_isSessionActive)
                 {
                     completedSession = FinalizeSessionLocked();
@@ -139,8 +156,61 @@ namespace WPMOverlay.Services
             if (completedSession != null)
             {
                 _database.SaveSession(completedSession);
-                RefreshStatsSummary();
+                try
+                {
+                    RefreshStatsSummary();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.LogError("TypingEngine.StopRefresh", ex);
+                }
             }
+        }
+
+        public void SetPaused(bool paused)
+        {
+            TypingSession? completedSession = null;
+            MetricsSnapshot snapshot;
+            bool wentIdle = false;
+
+            lock (_lock)
+            {
+                if (_isPaused == paused) return;
+                _isPaused = paused;
+
+                while (_pendingKeys.TryDequeue(out _)) { }
+                if (paused && _isSessionActive)
+                {
+                    completedSession = FinalizeSessionLocked();
+                    wentIdle = true;
+                }
+
+                snapshot = BuildSnapshotLocked();
+            }
+
+            if (completedSession != null)
+            {
+                _database.SaveSession(completedSession);
+                try
+                {
+                    var updated = _database.GetStatsSummary();
+                    lock (_lock)
+                    {
+                        CachedSummary = updated;
+                        snapshot = BuildSnapshotLocked();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.LogError("TypingEngine.SetPausedRefresh", ex);
+                }
+            }
+
+            if (wentIdle)
+            {
+                TypingIdle?.Invoke();
+            }
+            MetricsUpdated?.Invoke(snapshot);
         }
 
         public void RefreshStatsSummary(bool forceSyncLastSession = true)
@@ -169,6 +239,7 @@ namespace WPMOverlay.Services
                         LastFinished30sWpm = CachedSummary.LastSession30sWpm;
                         LastFinished60sWpm = CachedSummary.LastSession60sWpm;
                         LastFinished5mWpm = CachedSummary.LastSessionWpm;
+                        LastFinishedAccuracy = CachedSummary.LastSessionAccuracy;
                     }
                 }
 
@@ -200,7 +271,11 @@ namespace WPMOverlay.Services
                 LastFinished60sWpm: LastFinished60sWpm,
                 LastFinished5mWpm: LastFinished5mWpm,
                 LastFinishedAccuracy: LastFinishedAccuracy,
-                Summary: CachedSummary);
+                Summary: CachedSummary,
+                LastKeystrokeTicks: _lastKeystrokeTicks,
+                IsHookActive: _hook.IsHookActive || _loopCts == null,
+                HookErrorCode: _hook.LastErrorCode,
+                IsPaused: _isPaused);
         }
 
         /// <summary>
@@ -242,7 +317,7 @@ namespace WPMOverlay.Services
             // Human fingers cannot deliberately press two keys within 30ms of each other.
             if (deltaMs < 30.0)
             {
-                return false; // Chatter / simultaneous mash (or backward clock anomaly)
+                return false;
             }
 
             // 2. Backspace handling: allow Backspace and reset streak & oscillation history
@@ -265,14 +340,13 @@ namespace WPMOverlay.Services
                 return true;
             }
 
-            // 4. Consecutive identical key auto-repeat / key holding suppression:
-            // In genuine typing, no English/standard word contains > 2 identical consecutive characters.
+            // 4. Consecutive identical key auto-repeat / key holding suppression
             if (vkCode == _lastVkCode)
             {
                 _consecutiveSameKeyCount++;
                 if (_consecutiveSameKeyCount > 2)
                 {
-                    return false; // Suppress auto-repeat
+                    return false;
                 }
             }
             else
@@ -285,7 +359,7 @@ namespace WPMOverlay.Services
             _unbrokenCharsWithoutBoundary++;
             if (_unbrokenCharsWithoutBoundary > 25)
             {
-                return false; // Suppress unspaced key mash
+                return false;
             }
 
             // 6. Rapid alternation spam detection (zero-allocation 6-slot ring buffer)
@@ -303,7 +377,7 @@ namespace WPMOverlay.Services
                     k1 == k3 && k3 == k5 &&
                     k0 != k1)
                 {
-                    return false; // Suppress oscillation spam
+                    return false;
                 }
             }
 
@@ -312,6 +386,7 @@ namespace WPMOverlay.Services
 
         private void ClearRecentKeyHistory()
         {
+            Array.Clear(_recentKeyHistory);
             _recentKeyCount = 0;
             _recentKeyHead = 0;
         }
@@ -342,6 +417,8 @@ namespace WPMOverlay.Services
         /// </summary>
         public void ProcessKeystroke(int vkCode, bool isBackspace)
         {
+            if (_disposed || Volatile.Read(ref _isPaused)) return;
+
             _pendingKeys.Enqueue(new RawKeyEvent(
                 _timeProvider.GetTimestamp(),
                 _timeProvider.GetUtcNow().UtcDateTime,
@@ -365,9 +442,20 @@ namespace WPMOverlay.Services
 
         private void WakeLoop()
         {
+            if (_disposed) return;
+
             if (Interlocked.Exchange(ref _isIdleSleeping, 0) == 1)
             {
-                _wakeSignal.Release();
+                try
+                {
+                    _wakeSignal.Release();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                catch (SemaphoreFullException)
+                {
+                }
             }
         }
 
@@ -408,9 +496,14 @@ namespace WPMOverlay.Services
             }
         }
 
-        private void DrainPendingKeysLocked(out bool startedTyping)
+        private void DrainPendingKeysLocked(long nowTicks, out bool startedTyping)
         {
             startedTyping = false;
+
+            if (!_pendingKeys.IsEmpty)
+            {
+                PruneRollingBufferLocked(nowTicks, 310.0);
+            }
 
             while (_pendingKeys.TryDequeue(out var raw))
             {
@@ -462,7 +555,7 @@ namespace WPMOverlay.Services
 
             lock (_lock)
             {
-                DrainPendingKeysLocked(out startedTyping);
+                DrainPendingKeysLocked(nowTicks, out startedTyping);
 
                 // Prune events older than 310 seconds (5 min + 10s buffer) in-place with zero allocations
                 PruneRollingBufferLocked(nowTicks, 310.0);
@@ -484,31 +577,24 @@ namespace WPMOverlay.Services
                     Current5mWpm = CalculateSustained5mWpmLocked(nowTicks, penalty);
 
                     // Require minimum session duration before recording longer-window peaks
-                    // so a 2-second burst cannot inflate Peak30sWpm or Peak60sWpm.
                     double sessionElapsed = _timeProvider.GetElapsedTime(_sessionStartTicks, nowTicks).TotalSeconds;
                     if (sessionElapsed >= 5.0 && Current15sWpm > _sessionPeak15s) _sessionPeak15s = Current15sWpm;
                     if (sessionElapsed >= 15.0 && Current30sWpm > _sessionPeak30s) _sessionPeak30s = Current30sWpm;
                     if (sessionElapsed >= 30.0 && Current60sWpm > _sessionPeak60s) _sessionPeak60s = Current60sWpm;
 
-                    // Accuracy %
-                    if (_sessionGrossKeys > 0)
-                    {
-                        double correct = Math.Max(0, _sessionGrossKeys - (_sessionBackspaces * 2));
-                        CurrentAccuracy = Math.Min(100.0, (correct / _sessionGrossKeys) * 100.0);
-                    }
-                    else
-                    {
-                        CurrentAccuracy = 100.0;
-                    }
+                    CurrentAccuracy = ComputeAccuracyPercent(_sessionGrossKeys, _sessionBackspaces);
                 }
                 else
                 {
-                    // Idle mode: recalculate recent sustained WPM in background
-                    Current5mWpm = CalculateSustained5mWpmLocked(nowTicks, penalty);
+                    // While idle, retain LastFinished5mWpm instead of burning timer wakeups for 305s
+                    if (LastFinished5mWpm > 0)
+                    {
+                        Current5mWpm = LastFinished5mWpm;
+                    }
                 }
 
                 snapshot = BuildSnapshotLocked();
-                canSleep = !_isSessionActive && _rollingBuffer.Count == 0 && _pendingKeys.IsEmpty;
+                canSleep = !_isSessionActive && _pendingKeys.IsEmpty;
             }
 
             // Perform all SQLite I/O and event dispatches strictly OUTSIDE _lock
@@ -520,11 +606,18 @@ namespace WPMOverlay.Services
             if (completedSession != null)
             {
                 _database.SaveSession(completedSession);
-                var updatedSummary = _database.GetStatsSummary();
-                lock (_lock)
+                try
                 {
-                    CachedSummary = updatedSummary;
-                    snapshot = BuildSnapshotLocked();
+                    var updatedSummary = _database.GetStatsSummary();
+                    lock (_lock)
+                    {
+                        CachedSummary = updatedSummary;
+                        snapshot = BuildSnapshotLocked();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.LogError("TypingEngine.RefreshAfterSave", ex);
                 }
             }
 
@@ -562,6 +655,23 @@ namespace WPMOverlay.Services
             return i + 1;
         }
 
+        public static double ComputeNetChars(int normalChars, int backspaces, double penalty) =>
+            Math.Max(0, normalChars - (backspaces * (1.0 + penalty)));
+
+        public static double ComputeNetWpm(int normalChars, int backspaces, double penalty, double activeSeconds)
+        {
+            double netWords = ComputeNetChars(normalChars, backspaces, penalty) / 5.0;
+            double minutes = activeSeconds / 60.0;
+            return minutes > 0 ? (netWords / minutes) : 0;
+        }
+
+        public static double ComputeAccuracyPercent(int grossKeys, int backspaces)
+        {
+            if (grossKeys <= 0) return 100.0;
+            double correct = Math.Max(0, grossKeys - (backspaces * 2));
+            return Math.Min(100.0, (correct / grossKeys) * 100.0);
+        }
+
         private double CalculateWindowWpmLocked(long nowTicks, double windowSeconds, double penalty)
         {
             int startIndex = FindWindowStartIndexLocked(nowTicks, windowSeconds);
@@ -575,15 +685,11 @@ namespace WPMOverlay.Services
                 else chars++;
             }
 
-            double netChars = Math.Max(0, chars - (backspaces * (1.0 + penalty)));
-            double words = netChars / 5.0;
-
             double elapsedSeconds = _timeProvider.GetElapsedTime(_rollingBuffer[startIndex].TimestampTicks, nowTicks).TotalSeconds;
             if (elapsedSeconds < 1.0) elapsedSeconds = 1.0;
             if (elapsedSeconds > windowSeconds) elapsedSeconds = windowSeconds;
 
-            double minutes = elapsedSeconds / 60.0;
-            return minutes > 0 ? (words / minutes) : 0;
+            return ComputeNetWpm(chars, backspaces, penalty, elapsedSeconds);
         }
 
         private double CalculateSustained5mWpmLocked(long nowTicks, double penalty)
@@ -628,16 +734,18 @@ namespace WPMOverlay.Services
 
             if (activeSeconds < 2.0) activeSeconds = 2.0;
 
-            double netChars = Math.Max(0, chars - (backspaces * (1.0 + penalty)));
-            double netWords = netChars / 5.0;
-            double activeMinutes = activeSeconds / 60.0;
-
-            return activeMinutes > 0 ? (netWords / activeMinutes) : 0;
+            return ComputeNetWpm(chars, backspaces, penalty, activeSeconds);
         }
 
         private TypingSession? FinalizeSessionLocked()
         {
             _isSessionActive = false;
+
+            // Clear retained VK identity array on idle transition
+            _lastVkCode = -1;
+            _consecutiveSameKeyCount = 0;
+            _unbrokenCharsWithoutBoundary = 0;
+            ClearRecentKeyHistory();
 
             double duration = _timeProvider.GetElapsedTime(_sessionStartTicks, _lastKeystrokeTicks).TotalSeconds;
 
@@ -645,17 +753,9 @@ namespace WPMOverlay.Services
             {
                 double penalty = _settingsService.CurrentSettings.ErrorPenaltyMultiplier;
                 int normalChars = Math.Max(0, _sessionGrossKeys - _sessionBackspaces);
-                double netChars = Math.Max(0, normalChars - (_sessionBackspaces * (1.0 + penalty)));
-                double netWords = netChars / 5.0;
-                double minutes = duration / 60.0;
-                double avgWpm = minutes > 0 ? (netWords / minutes) : 0;
-
-                double accuracy = 100.0;
-                if (_sessionGrossKeys > 0)
-                {
-                    double correct = Math.Max(0, _sessionGrossKeys - (_sessionBackspaces * 2));
-                    accuracy = Math.Min(100.0, (correct / _sessionGrossKeys) * 100.0);
-                }
+                double netWords = ComputeNetChars(normalChars, _sessionBackspaces, penalty) / 5.0;
+                double avgWpm = ComputeNetWpm(normalChars, _sessionBackspaces, penalty, duration);
+                double accuracy = ComputeAccuracyPercent(_sessionGrossKeys, _sessionBackspaces);
 
                 // Update Idle Retention metrics
                 LastFinishedAvgWpm = avgWpm;

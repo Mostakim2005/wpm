@@ -3,202 +3,143 @@
 
 ## 1. High-Level Visual System Map
 
+Keys arrive at `KeyboardHook`, enter `TypingEngine`'s lock-free queue, feed rolling and 5-minute windows, persist to local SQLite on idle, and render through `MainWindow` using `ThemeManager` tokens and `TrayIconService`.
+
 ```mermaid
 flowchart TB
-    Keyboard[User Keyboard] --> Hook[KeyboardHook<br/>WH_KEYBOARD_LL]
-    Hook -->|valid keystroke| Engine[TypingEngine<br/>rolling buffers]
-    Hook -->|modifier keys| Drop[Ignored]
+    classDef input fill:#1e3a5f,stroke:#38bdf8,color:#f8fafc
+    classDef core fill:#162447,stroke:#818cf8,color:#f8fafc
+    classDef store fill:#133b2e,stroke:#10b981,color:#f8fafc
+    classDef ui fill:#2d1b3d,stroke:#f472b6,color:#f8fafc
 
-    subgraph Calculation
-        Engine --> Windows[15s / 30s / 60s windows]
-        Engine --> Sustained[5m burst stitching]
-        Engine --> Accuracy[Net WPM + accuracy penalty]
-        Engine --> Filter[Anti-spam filter]
+    subgraph Legend["Legend"]
+        L1["Input / OS Hook"]:::input
+        L2["Engine / Logic"]:::core
+        L3["Local Storage"]:::store
+        L4["Themed UI / Tray"]:::ui
     end
 
-    Engine -->|session ends| DB[(SQLite<br/>typing_history.db)]
-    DB --> Summary[StatsSummary<br/>Top / Avg / Last]
-    DB --> History[HistoryWindow<br/>dashboard + CSV]
-    DB --> Export[CSV export]
-
-    Summary --> HUD[MainWindow HUD]
-    Windows --> HUD
-    Sustained --> HUD
-    Accuracy --> HUD
-
-    Settings[SettingsService<br/>config.json] --> HUD
-    Settings --> Theme[ThemeManager<br/>design tokens]
-    Theme --> HUD
-    Theme --> History
-    Theme --> SettingsUI[SettingsWindow]
-
-    Tray[NotifyIcon tray] --> HUD
-    Tray --> History
-    Tray --> SettingsUI
-    Startup[StartupManager<br/>HKCU Run key] --> App
+    Keyboard["User Keyboard"]:::input -->|WM_KEYDOWN| Hook["KeyboardHook (WH_KEYBOARD_LL)"]:::input
+    Hook -->|typing key| Engine["TypingEngine (rolling buffer)"]:::core
+    Hook -->|Ctrl+Alt+W/P/T| HUD["MainWindow HUD"]:::ui
+    Engine -->|session idle| DB[("SQLite typing_history.db")]:::store
+    DB -->|summary + list| HUD
+    DB -->|queries + CSV + backup| History["HistoryWindow"]:::ui
+    Config[("config.json")]:::store -->|SettingsService| Theme["ThemeManager (WCAG AA)"]:::core
+    Theme -->|SharedStyles| HUD
+    Theme -->|SharedStyles| SettingsUI["SettingsWindow"]:::ui
+    Theme -->|SharedStyles| History
+    Tray["TrayIconService"]:::ui -->|actions| HUD
 ```
 
 ## 2. Tech Stack & Why We Chose It
 
 | Layer | Tool / Library | Plain-English Reason Why |
 | --- | --- | --- |
-| Language / runtime | C# on .NET 8 (`net8.0-windows`) | Modern, fast, and already installed on most Windows development machines. |
-| UI framework | WPF | Transparent, borderless, hardware-accelerated windows are ideal for a floating HUD. |
-| Tray integration | Windows Forms `NotifyIcon` | .NET has no first-class WPF tray icon; WinForms supplies a reliable one. |
-| Input capture | Win32 `SetWindowsHookEx(WH_KEYBOARD_LL)` | The only way to observe keystrokes system-wide without per-app plugins. |
-| Persistence | SQLite via `Microsoft.Data.Sqlite` | A single local file, zero server, fast indexed queries. |
-| Configuration | `System.Text.Json` + `%APPDATA%\WPMOverlay\config.json` | Human-readable settings that survive restarts and are easy to back up. |
-| Theming | WPF `DynamicResource` brushes | One token change repaints every open window without restarting. |
-| Tests | xUnit + `Microsoft.NET.Test.Sdk` | Lightweight unit and UI-construction regression tests. |
-| Packaging | `dotnet publish` single-file, self-contained `win-x64` | Produces one portable `.exe` with no installer. |
-| CI / releases | GitHub Actions on `windows-latest` | Builds and tests every push; tag pushes publish portable binaries. |
+| Language / runtime | C# on .NET 8 (`net8.0-windows`, `PerMonitorV2`) | Fast, modern, and crisp on mixed-DPI multi-monitor setups. |
+| UI & shared styles | WPF + `Styles/SharedStyles.xaml` | Borderless transparent HUD with cached drop shadow and tokenized controls. |
+| Tray integration | Windows Forms `NotifyIcon` via `TrayIconService` | Dependable tray menu without third-party WPF tray packages. |
+| Input capture | Win32 `SetWindowsHookEx(WH_KEYBOARD_LL)` | System-wide capture across apps without per-app plugins. |
+| Persistence | `Microsoft.Data.Sqlite` + `SQLitePCLRaw` `2.1.13` | Single local WAL database with CVE-patched native SQLite. |
+| Configuration | `System.Text.Json` + `%APPDATA%\WPMOverlay\config.json` | Atomic UTF-8 no-BOM writes with corrupt-file `.bak` protection. |
+| Diagnostics | `AppLogger` -> `%APPDATA%\WPMOverlay\error.log` | Bounded 512 KB error log in Release builds with zero keystroke logging. |
+| Packaging | GitHub Actions tag releases | Produces both `Portable.exe` (self-contained) and `FrameworkDependent.exe` (lightweight). |
 
-## 3. Core Subsystems & Engineering Tricks
+## 3. Core Subsystems & Canonical Code Anchors
 
-### [SUBSYSTEM: Global-Keyboard-Hook] | Aliases: KeyboardHook, WH_KEYBOARD_LL, hook callback, modifier filter
-> **1-Line Summary:** Installs a low-level Windows hook and forwards only meaningful typing keys to the engine.
-* **How It Works (Plain English):** The hook receives every key-down event, ignores Shift/Ctrl/Alt/Windows/CapsLock, treats Backspace and Delete as corrections, and immediately passes the event to the next hook so typing is never blocked.
-* **Data Flow Diagram:**
+### [SUBSYSTEM: Global-Keyboard-Hook] | Aliases: KeyboardHook, WH_KEYBOARD_LL, hook callback, modifier filter, hotkeys
+> **1-Line Summary:** Installs a low-level Windows hook, heals stale modifiers, forwards typing keys and IME scan codes, and triggers hotkeys.
+* **How It Works (Plain English):** `HookCallback` reads `KBDLLHOOKSTRUCT`, ignores injected input, updates modifier tracking with `GetAsyncKeyState` stale-flag self-healing (`Win+L`/UAC recovery), dispatches `Ctrl+Alt+W/P/T` global hotkeys (preserving `AltGr`), differentiates IME `VK_PROCESSKEY` (`0xE5`) via hardware `scanCode`, and calls `CallNextHookEx` immediately.
+* **Links:** `[FEATURE: System-Wide-Keystroke-Tracking]`, `[FEATURE: Click-Through-And-Global-Hotkeys]`, `[TRAP: Low-Level-Hook-Must-Never-Block]`, `[TRAP: Sticky-Modifier-UIPI-SelfHeal]`
+* **Code Anchors (Canonical):**
+  * `src/WPMOverlay/Services/KeyboardHook.cs :: KeyboardHook.Start`
+  * `src/WPMOverlay/Services/KeyboardHook.cs :: KeyboardHook.HookCallback`
+  * `src/WPMOverlay/Services/KeyboardHook.cs :: KeyboardHook.ProcessHookKey`
+  * `src/WPMOverlay/Services/KeyboardHook.cs :: KeyboardHook.IsShortcutChordActive`
+  * `src/WPMOverlay/Services/KeyboardHook.cs :: KeyboardHook.HealStaleModifiers`
+  * `src/WPMOverlay/Services/KeyboardHook.cs :: KeyboardHook.IsIgnoredKey`
+  * `src/WPMOverlay/Services/KeyboardHook.cs :: KeyboardHook.Dispose`
 
-```mermaid
-sequenceDiagram
-    participant User
-    participant Win32
-    participant Hook as KeyboardHook
-    participant Engine as TypingEngine
-    User->>Win32: key down
-    Win32->>Hook: WH_KEYBOARD_LL callback
-    alt modifier key
-        Hook-->>Win32: CallNextHookEx
-    else typing key
-        Hook->>Engine: KeyPressed(vkCode, isBackspace)
-        Hook-->>Win32: CallNextHookEx
-    end
-```
-
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/KeyboardHook.cs` -> `KeyboardHook.Start`, `KeyboardHook.HookCallback`, `KeyboardHook.IsIgnoredModifier`, `KeyboardHook.Dispose`
-
-### [SUBSYSTEM: Typing-Engine-And-Windows] | Aliases: TypingEngine, rolling buffer, 15s, 30s, 60s, 5m, burst stitching
-> **1-Line Summary:** Turns a stream of keystrokes into live WPM windows, sustained pace, accuracy, and saved sessions.
-* **How It Works (Plain English):** Every accepted keystroke is timestamped. A 150 ms timer prunes anything older than 310 seconds and recomputes each window from the kept records. The five-minute figure stitches bursts separated by 3.5 seconds or less and ignores longer reading pauses. A session is saved when it has at least 5 keystrokes and lasts at least 1.5 seconds.
-* **Data Flow Diagram:**
-
-```mermaid
-flowchart LR
-    Key[Accepted keystroke] --> Buffer[(Rolling buffer<br/>310s max)]
-    Buffer --> W15[15s net WPM]
-    Buffer --> W30[30s net WPM]
-    Buffer --> W60[60s net WPM]
-    Buffer --> W5[5m stitched WPM]
-    W15 --> Peaks[Session peaks]
-    W30 --> Peaks
-    W60 --> Peaks
-    Peaks --> Save[EndSession -> SQLite]
-    Save --> Idle[Idle retention values]
-```
-
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.OnKeyPressed`, `TypingEngine.OnCalcTimerElapsed`, `TypingEngine.CalculateWindowWpm`, `TypingEngine.CalculateSustained5mWpm`, `TypingEngine.EndSession`
+### [SUBSYSTEM: Typing-Engine-And-Windows] | Aliases: TypingEngine, rolling buffer, 15s, 30s, 60s, 5m, burst stitching, pause
+> **1-Line Summary:** Converts queued keystrokes into live rolling/5m WPM and accuracy, saves sessions on 5s idle, and sleeps immediately.
+* **How It Works (Plain English):** `ProcessKeystroke` queues events lock-free and wakes `RunCalcLoopAsync`. Each 150 ms tick runs `ProcessTick`, computing 15s/30s/60s rolling net WPM and 5m burst-stitched WPM via `ComputeNetWpm` / `ComputeAccuracyPercent`. Once `_isSessionActive` ends and `_pendingKeys` is empty, the loop sleeps with zero CPU until the next keystroke (`SetPaused` also pauses capture cleanly).
+* **Links:** `[FEATURE: Rolling-WPM-Metrics]`, `[FEATURE: Five-Minute-Sustained-WPM]`, `[FEATURE: Net-WPM-Accuracy-Penalty]`, `[FEATURE: Idle-Retention]`, `[TRAP: Idle-Loop-Zero-Wakeup-Invariant]`
+* **Code Anchors (Canonical):**
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.ProcessKeystroke`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.RunCalcLoopAsync`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.ProcessTick`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.DrainPendingKeysLocked`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.CalculateWindowWpmLocked`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.CalculateSustained5mWpmLocked`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.ComputeNetWpm`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.FinalizeSessionLocked`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.RefreshStatsSummary`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.SetPaused`
 
 ### [SUBSYSTEM: Smart-Anti-Spam-Filter] | Aliases: IsValidTypingKeystroke, key hold, chatter, mash, oscillation
 > **1-Line Summary:** Rejects physically implausible keystroke patterns so accidental noise never becomes a record.
-* **How It Works (Plain English):** Rejects keys arriving under 30 ms apart, suppresses the third and later repeats of the same key, drops unbroken runs longer than 25 characters until a space/enter/tab/backspace boundary, and blocks a two-key alternating pattern after six entries.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.IsValidTypingKeystroke`, `_consecutiveSameKeyCount`, `_unbrokenCharsWithoutBoundary`, `_recentKeyHistory`
+* **How It Works (Plain English):** Drops keys under 30 ms apart, suppresses the 3rd+ consecutive identical key, drops unbroken runs past 25 chars without a space/enter/tab/backspace boundary, and blocks 6-key two-key oscillation.
+* **Links:** `[FEATURE: Smart-Keystroke-Anti-Spam-Filter]`, `[TRAP: Anti-Spam-Filter-Thresholds]`
+* **Code Anchors (Canonical):**
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.IsValidTypingKeystroke`
+  * `src/WPMOverlay/Services/TypingEngine.cs :: TypingEngine.IsValidTypingKeystrokeCore`
 
-### [SUBSYSTEM: SQLite-Persistence] | Aliases: DatabaseService, sessions table, WAL, typing_history.db
-> **1-Line Summary:** Stores each completed session in a local SQLite file and answers summary, list, export, and delete queries.
-* **How It Works (Plain English):** The database lives at `%APPDATA%\WPMOverlay\typing_history.db`, uses WAL journaling for responsiveness, indexes `started_at`, and is created automatically on first launch. The `sessions` table stores duration, gross keystrokes, backspaces, net words, average WPM, three peaks, and accuracy.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/DatabaseService.cs` -> `DatabaseService.InitializeDatabase`, `DatabaseService.SaveSession`, `DatabaseService.GetStatsSummary`, `DatabaseService.GetRecentSessions`, `DatabaseService.ExportToCsv`, `DatabaseService.DeleteSessions`
+### [SUBSYSTEM: SQLite-Persistence] | Aliases: DatabaseService, sessions table, WAL, typing_history.db, backup, filters
+> **1-Line Summary:** Persists completed sessions in local SQLite WAL storage and serves filtered queries, backups, CSV export, and deletion.
+* **How It Works (Plain English):** Uses WAL mode, `PRAGMA user_version`, transactional `GetStatsSummary` reads (including `LastSessionAccuracy`), date/min-WPM SQL filters, `BackupDatabase` (`SqliteConnection.BackupDatabase`), UTF-8 no-BOM `ExportToCsv`, and `ClearHistory` with `wal_checkpoint(TRUNCATE)` + `VACUUM`.
+* **Links:** `[FEATURE: SQLite-History-Persistence]`, `[FEATURE: History-Analytics-Dashboard]`, `[FEATURE: CSV-History-Export]`, `[FEATURE: Selective-History-Deletion]`, `[DECISION: Local-First-SQLite-Persistence]`, `[TRAP: SQLite-WAL-Sidecar-Files]`
+* **Code Anchors (Canonical):**
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.InitializeDatabase`
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.SaveSession`
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.GetStatsSummary`
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.GetRecentSessions`
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.BackupDatabase`
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.ExportToCsv`
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.DeleteSessions`
+  * `src/WPMOverlay/Services/DatabaseService.cs :: DatabaseService.ClearHistory`
+  * `src/WPMOverlay/Views/HistoryWindow.xaml.cs :: HistoryWindow.LoadDataAsync`
+  * `src/WPMOverlay/Views/HistoryWindow.xaml.cs :: HistoryWindow.BackupDb_Click`
 
-### [SUBSYSTEM: Theme-Token-Engine] | Aliases: ThemeManager, DynamicResource, design tokens, light mode, contrast
-> **1-Line Summary:** Converts a theme preset into shared WPF brushes and guarantees readable surfaces in both light and dark modes.
-* **How It Works (Plain English):** `ThemeManager.ApplyTheme` computes perceived background luminance, derives `AppSurfaceBrush` and `AppSurfaceElevatedBrush`, chooses readable text-on-accent, and registers every brush in `Application.Current.Resources`. XAML references those brushes with `{DynamicResource ...}` so existing windows repaint immediately.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/ThemeManager.cs` -> `ThemeManager.ApplyTheme`
-  * `src/WPMOverlay/App.xaml` -> `AppBackgroundBrush`, `AppSurfaceBrush`, `AppTextPrimaryBrush`, `AppDividerBrush`
-  * `src/WPMOverlay/Models/AppSettings.cs` -> `AppSettings.ApplyThemePreset`
+### [SUBSYSTEM: Theme-Token-Engine] | Aliases: ThemeManager, DynamicResource, WCAG AA, SharedStyles
+> **1-Line Summary:** Computes WCAG AA (`>= 4.5:1`) contrast-safe brushes from presets or custom hex colors and themes every control state.
+* **How It Works (Plain English):** `ThemeManager.ComputeTokens` calculates gamma-corrected relative luminance, ensures `TextPrimary`/`TextSecondary`/`Danger` meet `4.5:1`, sets `AppTextOnAccentBrush` and `AppTextOnHighlightBrush`, and updates `Application.Current.Resources`. `Styles/SharedStyles.xaml` styles Buttons, CheckBoxes, Menus, TextBoxes, and `DynamicComboBoxStyle` without Aero2 leaks.
+* **Links:** `[FEATURE: Adaptive-Theme-Presets]`, `[DECISION: Dynamic-Resource-Theme-Tokens]`, `[DECISION: Shared-Styles-Pack-Uri-Merging]`, `[TRAP: ComboBox-Popup-Tokenization]`, `[TRAP: WCAG-Contrast-Solver-And-Tokenized-Controls]`
+* **Code Anchors (Canonical):**
+  * `src/WPMOverlay/Services/ThemeManager.cs :: ThemeManager.ComputeTokens`
+  * `src/WPMOverlay/Services/ThemeManager.cs :: ThemeManager.ApplyTheme`
+  * `src/WPMOverlay/Styles/SharedStyles.xaml :: DynamicComboBoxStyle`
+  * `src/WPMOverlay/App.xaml :: AppBackgroundBrush`
+  * `src/WPMOverlay/Models/AppSettings.cs :: AppSettings.ApplyThemePreset`
 
-### [SUBSYSTEM: Overlay-HUD-And-Tray] | Aliases: MainWindow, HUD, NotifyIcon, fade animation, drag
-> **1-Line Summary:** Owns the floating card, fade animations, drag positioning, context menu, and system tray icon.
-* **How It Works (Plain English):** A transparent, borderless, topmost window hosts the two-column card. A `DispatcherTimer` enforces the exact auto-hide grace period. A WinForms `NotifyIcon` provides Show/Hide, History, Settings, and Exit actions.
-* **Data Flow Diagram:**
+### [SUBSYSTEM: Overlay-HUD-And-Tray] | Aliases: MainWindow, HUD, NotifyIcon, TrayIconService, Mini Pill, smoothing, click-through
+> **1-Line Summary:** Renders full or Mini Pill HUD with cached shadow, smoothed counters, exact auto-hide, click-through, and tray control.
+* **How It Works (Plain English):** `MainWindow` loads asynchronously without blocking on SQLite, interpolates displayed values via `_lerpTimer` (`50ms`, stopping automatically when converged), toggles `FullHudContainer` vs `MiniPillContainer`, applies `WS_EX_TRANSPARENT` when `ClickThroughEnabled` or faded out, and delegates tray icons to `TrayIconService`. Re-launching the exe signals `ShowSignalEventName` to unhide the running HUD.
+* **Links:** `[FEATURE: Compact-Two-Column-HUD]`, `[FEATURE: Mini-Pill-And-Smooth-Counter]`, `[FEATURE: Click-Through-And-Global-Hotkeys]`, `[FEATURE: Auto-Hide-And-Pop-In]`, `[FEATURE: System-Tray-Control]`, `[TRAP: Auto-Hide-Grace-Timer]`
+* **Code Anchors (Canonical):**
+  * `src/WPMOverlay/Views/MainWindow.xaml.cs :: MainWindow.MainWindow_Loaded`
+  * `src/WPMOverlay/Views/MainWindow.xaml.cs :: MainWindow.ApplySettings`
+  * `src/WPMOverlay/Views/MainWindow.xaml.cs :: MainWindow.UpdateVisuals`
+  * `src/WPMOverlay/Views/MainWindow.xaml.cs :: MainWindow.LerpTimer_Tick`
+  * `src/WPMOverlay/Views/MainWindow.xaml.cs :: MainWindow.ResetAutoHideCountdown`
+  * `src/WPMOverlay/Views/MainWindow.xaml.cs :: MainWindow.TriggerAutoHideGracePeriod`
+  * `src/WPMOverlay/Views/MainWindow.xaml.cs :: MainWindow.UpdateWindowClickThroughState`
+  * `src/WPMOverlay/Services/TrayIconService.cs :: TrayIconService.Initialize`
+  * `src/WPMOverlay/App.xaml.cs :: App.OnStartup`
 
-```mermaid
-sequenceDiagram
-    participant Engine as TypingEngine
-    participant HUD as MainWindow
-    participant Timer as Grace timer
-    participant Tray as NotifyIcon
-    Engine->>HUD: TypingStarted
-    HUD->>HUD: StartFadeIn()
-    Engine->>HUD: TypingIdle
-    HUD->>Timer: Start(AutoHideDelaySeconds)
-    Timer->>HUD: tick
-    alt not typing, not hovered, settings closed
-        HUD->>HUD: StartFadeOut()
-    end
-    Tray->>HUD: Show/Hide, History, Settings, Exit
-```
+### [SUBSYSTEM: Settings-And-Startup] | Aliases: SettingsService, config.json, SettingsWindow, registry run key, AppLogger
+> **1-Line Summary:** Safely loads, backs up, edits (including custom hex), previews, and persists preferences plus Windows Run startup.
+* **How It Works (Plain English):** `SettingsService.Load` preserves disk files on transient `IOException` and creates `.corrupt.*.bak` backups before resetting bad JSON. `SettingsWindow` clones settings before `InitializeComponent`, offers preset + custom hex color pickers, and commits atomically as UTF-8 without BOM. `AppLogger` captures bounded errors across all services.
+* **Links:** `[FEATURE: Live-Settings-Preview-And-Metric-Toggles]`, `[FEATURE: Windows-Boot-Startup]`, `[TRAP: SettingsWindow-Initialization-Order]`, `[TRAP: Config-Corrupt-Backup-Before-Reset]`
+* **Code Anchors (Canonical):**
+  * `src/WPMOverlay/Services/SettingsService.cs :: SettingsService.Load`
+  * `src/WPMOverlay/Services/SettingsService.cs :: SettingsService.Save`
+  * `src/WPMOverlay/Services/SettingsService.cs :: SettingsService.BackupCorruptConfig`
+  * `src/WPMOverlay/Views/SettingsWindow.xaml.cs :: SettingsWindow.CommitToSettings`
+  * `src/WPMOverlay/Views/SettingsWindow.xaml.cs :: SettingsWindow.PickColor_Click`
+  * `src/WPMOverlay/Services/StartupManager.cs :: StartupManager.SetStartup`
+  * `src/WPMOverlay/Services/AppLogger.cs :: AppLogger.LogError`
 
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/MainWindow.xaml.cs` -> `MainWindow.SetupTrayIcon`, `MainWindow.ApplySettings`, `MainWindow.UpdateVisuals`, `MainWindow.TriggerAutoHideGracePeriod`, `MainWindow.StartFadeOut`
-  * `src/WPMOverlay/Views/MainWindow.xaml` -> `CardBorder`, `OverlayContextMenu`, `StatusDot`
+## 4. Verification & Safe Extension Notes
 
-### [SUBSYSTEM: Settings-And-Startup] | Aliases: SettingsService, config.json, SettingsWindow, registry run key
-> **1-Line Summary:** Loads, edits, previews, and saves preferences, including the optional Windows startup entry.
-* **How It Works (Plain English):** `SettingsService` reads and writes `%APPDATA%\WPMOverlay\config.json` and raises `SettingsUpdated`. The Settings window edits a temporary clone, can preview it live with `Apply Now`, and only commits on Save. `StartupManager` writes or removes `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WPMOverlay`.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/SettingsService.cs` -> `SettingsService.Load`, `SettingsService.Save`, `SettingsService.UpdateSettings`
-  * `src/WPMOverlay/Views/SettingsWindow.xaml.cs` -> `SettingsWindow.CommitToSettings`, `SettingsWindow.Apply_Click`, `SettingsWindow.SaveClose_Click`
-  * `src/WPMOverlay/Services/StartupManager.cs` -> `StartupManager.SetStartup`, `StartupManager.IsStartupEnabled`
-
-## 4. Verification & Health Checks
-
-### [VERIFY: Build-Test-And-Package] | Aliases: dotnet build, dotnet test, publish, CI
-> **1-Line Summary:** Run these commands before every commit to prove the app still builds, tests pass, and the portable exe still packages.
-* **Restore & Build:** `dotnet build WPMOverlay.sln -c Release`
-* **Automated Tests:** `dotnet test WPMOverlay.sln -c Release --no-build`
-* **Portable Packaging:**
-
-```powershell
-dotnet publish src/WPMOverlay/WPMOverlay.csproj -c Release -r win-x64 `
-  --self-contained true `
-  -p:PublishSingleFile=true `
-  -p:IncludeNativeLibrariesForSelfExtract=true `
-  -p:EnableCompressionInSingleFile=true `
-  -o artifacts/publish
-```
-
-* **Expected Artifact:** `artifacts/publish/WPMOverlay.exe`
-* **Code Anchors (Grep Targets):**
-  * `.github/workflows/ci.yml` -> `build-and-test`
-  * `.github/workflows/release.yml` -> `publish-portable`
-
-## 5. Recipes: How to Add New Things Safely
-
-* **To add a new live metric:**
-  1. Add the calculation in `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.OnCalcTimerElapsed` or a dedicated `Calculate...` method.
-  2. Expose a public property beside `Current15sWpm`.
-  3. Add a `Row...` block in `src/WPMOverlay/Views/MainWindow.xaml` and update `MainWindow.UpdateVisuals`.
-  4. Add a visibility toggle in `src/WPMOverlay/Models/AppSettings.cs` and `SettingsWindow.xaml` -> `GroupMetrics`.
-
-* **To add a new theme preset:**
-  1. Add a `case` in `src/WPMOverlay/Models/AppSettings.cs` -> `AppSettings.ApplyThemePreset`.
-  2. Add a `ComboBoxItem` in `src/WPMOverlay/Views/SettingsWindow.xaml` -> `CmbPreset`.
-  3. Verify every surface in `MainWindow`, `SettingsWindow`, and `HistoryWindow` uses `{DynamicResource ...}` rather than a hardcoded color.
-  4. Add or update a hex-token assertion in `tests/WPMOverlay.Tests/TypingEngineTests.cs`.
-
-* **To add a database column:**
-  1. Extend the `CREATE TABLE` statement in `DatabaseService.InitializeDatabase`.
-  2. Add a migration-safe `ALTER TABLE` path for existing installations if the column is required.
-  3. Update `DatabaseService.SaveSession`, `GetRecentSessions`, and the CSV header in `ExportToCsv`.
-  4. Update `TypingSession` and the `HistoryWindow` column bindings.
-
-* **To add a new setting:**
-  1. Add the property to `src/WPMOverlay/Models/AppSettings.cs` with a safe default.
-  2. Include it in the clone inside `SettingsWindow`'s constructor.
-  3. Read it in `SettingsWindow.CommitToSettings` and apply it in `MainWindow.ApplySettings`.
-  4. Save it through `SettingsService.UpdateSettings`; never write `config.json` directly.
+* **Build, Test & Security Scan:** Run `dotnet build WPMOverlay.sln -c Release --no-restore`, `dotnet test WPMOverlay.sln -c Release --no-build`, and `dotnet list WPMOverlay.sln package --vulnerable --include-transitive`. (CI wiring: `.github/workflows/ci.yml :: build-and-test`, `.github/workflows/release.yml :: publish-portable`).
+* **Adding Settings Safely:** Add property + default in `src/WPMOverlay/Models/AppSettings.cs :: AppSettings.CopyFrom` and `Sanitize`, wire UI in `SettingsWindow`, and apply in `MainWindow.ApplySettings`.

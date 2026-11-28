@@ -7,6 +7,8 @@ namespace WPMOverlay.Models
     {
         private static readonly Regex HexColorRegex = new(@"^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", RegexOptions.Compiled);
 
+        public int SchemaVersion { get; set; } = 2;
+
         public string ThemePreset { get; set; } = "CyberDark";
 
         // Color Tokens (aligned with CyberDark preset)
@@ -23,11 +25,15 @@ namespace WPMOverlay.Models
         public double? PositionX { get; set; } = null; // null means default positioning (allows negative multi-monitor coordinates)
         public double? PositionY { get; set; } = null;
 
-        // Auto-Hide Settings
+        // Auto-Hide & HUD Display Modes
         public bool AutoHideEnabled { get; set; } = true;
         public double AutoHideDelaySeconds { get; set; } = 4.0;
+        public bool MinimalMode { get; set; } = false;
+        public bool SmoothCounter { get; set; } = true;
+        public bool ShowWpmSuffix { get; set; } = true;
+        public bool ClickThroughEnabled { get; set; } = false;
 
-        // Metric Toggles (Matching hand-drawn sketch)
+        // Metric Toggles
         public bool Show15s { get; set; } = true;
         public bool Show30s { get; set; } = true;
         public bool Show60s { get; set; } = true;
@@ -36,9 +42,10 @@ namespace WPMOverlay.Models
         public bool ShowAvg { get; set; } = true;
         public bool ShowLast { get; set; } = true;
 
-        // General
+        // General & Hotkeys
         public bool AlwaysOnTop { get; set; } = true;
         public bool StartWithWindows { get; set; } = false;
+        public bool GlobalHotkeyEnabled { get; set; } = true;
         public double ErrorPenaltyMultiplier { get; set; } = 1.0; // Net WPM penalty multiplier
 
         public static AppSettings CreateDefault()
@@ -48,37 +55,50 @@ namespace WPMOverlay.Models
 
         public AppSettings Clone()
         {
-            return new AppSettings
-            {
-                ThemePreset = ThemePreset,
-                BackgroundHex = BackgroundHex,
-                BorderHex = BorderHex,
-                AccentHex = AccentHex,
-                TextPrimaryHex = TextPrimaryHex,
-                TextSecondaryHex = TextSecondaryHex,
-                HighlightHex = HighlightHex,
-                WindowOpacity = WindowOpacity,
-                ScaleFactor = ScaleFactor,
-                PositionX = PositionX,
-                PositionY = PositionY,
-                AutoHideEnabled = AutoHideEnabled,
-                AutoHideDelaySeconds = AutoHideDelaySeconds,
-                Show15s = Show15s,
-                Show30s = Show30s,
-                Show60s = Show60s,
-                Show5m = Show5m,
-                ShowTop = ShowTop,
-                ShowAvg = ShowAvg,
-                ShowLast = ShowLast,
-                AlwaysOnTop = AlwaysOnTop,
-                StartWithWindows = StartWithWindows,
-                ErrorPenaltyMultiplier = ErrorPenaltyMultiplier
-            };
+            var copy = new AppSettings();
+            copy.CopyFrom(this);
+            return copy;
+        }
+
+        public void CopyFrom(AppSettings source)
+        {
+            SchemaVersion = source.SchemaVersion;
+            ThemePreset = source.ThemePreset;
+            BackgroundHex = source.BackgroundHex;
+            BorderHex = source.BorderHex;
+            AccentHex = source.AccentHex;
+            TextPrimaryHex = source.TextPrimaryHex;
+            TextSecondaryHex = source.TextSecondaryHex;
+            HighlightHex = source.HighlightHex;
+            WindowOpacity = source.WindowOpacity;
+            ScaleFactor = source.ScaleFactor;
+            PositionX = source.PositionX;
+            PositionY = source.PositionY;
+            AutoHideEnabled = source.AutoHideEnabled;
+            AutoHideDelaySeconds = source.AutoHideDelaySeconds;
+            MinimalMode = source.MinimalMode;
+            SmoothCounter = source.SmoothCounter;
+            ShowWpmSuffix = source.ShowWpmSuffix;
+            ClickThroughEnabled = source.ClickThroughEnabled;
+            Show15s = source.Show15s;
+            Show30s = source.Show30s;
+            Show60s = source.Show60s;
+            Show5m = source.Show5m;
+            ShowTop = source.ShowTop;
+            ShowAvg = source.ShowAvg;
+            ShowLast = source.ShowLast;
+            AlwaysOnTop = source.AlwaysOnTop;
+            StartWithWindows = source.StartWithWindows;
+            GlobalHotkeyEnabled = source.GlobalHotkeyEnabled;
+            ErrorPenaltyMultiplier = source.ErrorPenaltyMultiplier;
         }
 
         public void Sanitize()
         {
             var defaults = CreateDefault();
+
+            if (SchemaVersion < 1)
+                SchemaVersion = defaults.SchemaVersion;
 
             if (string.IsNullOrWhiteSpace(ThemePreset))
                 ThemePreset = defaults.ThemePreset;
@@ -99,7 +119,7 @@ namespace WPMOverlay.Models
             if (PositionY.HasValue && !double.IsFinite(PositionY.Value)) PositionY = null;
         }
 
-        private static bool IsValidHexColor(string? value)
+        public static bool IsValidHexColor(string? value)
         {
             return !string.IsNullOrWhiteSpace(value) && HexColorRegex.IsMatch(value);
         }
@@ -112,10 +132,10 @@ namespace WPMOverlay.Models
                 case "LightBlue":
                     BackgroundHex = "#F5F0F6FC"; // Crisp Ice Blue
                     BorderHex = "#38BDF8";       // Sky Blue edge
-                    AccentHex = "#0284C7";       // Deep Ocean Blue
+                    AccentHex = "#0369A1";       // WCAG AA Deep Ocean Blue (5.96:1 on white / with white text)
                     TextPrimaryHex = "#0F172A";  // Dark Slate
                     TextSecondaryHex = "#475569";// Medium Slate
-                    HighlightHex = "#059669";    // Forest Emerald
+                    HighlightHex = "#047857";    // WCAG AA Forest Emerald (5.48:1 with white text)
                     break;
 
                 case "Glassmorphism":
@@ -141,16 +161,16 @@ namespace WPMOverlay.Models
                     BorderHex = "#0284C7";       // M3 Primary Container Stroke
                     AccentHex = "#38BDF8";       // M3 Primary Cyan
                     TextPrimaryHex = "#E2E8F0";  // On-Surface White
-                    TextSecondaryHex = "#94A3B8";// On-Surface Variant
+                    TextSecondaryHex = "#CBD5E1";// WCAG AA On-Surface Variant
                     HighlightHex = "#34D399";    // M3 Tertiary Mint
                     break;
 
                 case "CyberpunkNeon":
                     BackgroundHex = "#EE110E1F"; // Deep Neon Plum
                     BorderHex = "#F43F5E";       // Hot Rose
-                    AccentHex = "#F43F5E";       // Hot Rose
+                    AccentHex = "#FB7185";       // WCAG AA Neon Rose (high contrast with dark text & dark surface)
                     TextPrimaryHex = "#FFF1F2";  // Blush White
-                    TextSecondaryHex = "#FB7185";// Soft Rose
+                    TextSecondaryHex = "#FDA4AF";// Soft Rose
                     HighlightHex = "#F59E0B";    // Neon Amber
                     break;
 
@@ -159,7 +179,7 @@ namespace WPMOverlay.Models
                     BorderHex = "#27272A";       // Subtle Zinc Edge
                     AccentHex = "#E4E4E7";       // Platinum
                     TextPrimaryHex = "#FFFFFF";  // Pure White
-                    TextSecondaryHex = "#71717A";// Muted Gray
+                    TextSecondaryHex = "#A1A1AA";// WCAG AA Silver-Gray
                     HighlightHex = "#A1A1AA";    // Silver
                     break;
 
@@ -168,7 +188,7 @@ namespace WPMOverlay.Models
                     BorderHex = "#1E293B";       // Slate Blue Edge
                     AccentHex = "#38BDF8";       // Sky Blue
                     TextPrimaryHex = "#F8FAFC";  // Bright Slate
-                    TextSecondaryHex = "#64748B";// Slate Neutral
+                    TextSecondaryHex = "#94A3B8";// WCAG AA Slate Secondary
                     HighlightHex = "#34D399";    // Mint Green
                     break;
 

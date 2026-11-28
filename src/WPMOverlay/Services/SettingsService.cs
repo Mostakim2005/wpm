@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text;
 using System.Text.Json;
 using WPMOverlay.Models;
 
@@ -7,6 +8,7 @@ namespace WPMOverlay.Services
 {
     public class SettingsService
     {
+        private static readonly UTF8Encoding Utf8NoBom = new(false);
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
             WriteIndented = true
@@ -35,28 +37,69 @@ namespace WPMOverlay.Services
 
         public AppSettings Load()
         {
+            bool fileExists = File.Exists(_settingsFilePath);
+            if (!fileExists)
+            {
+                CurrentSettings = AppSettings.CreateDefault();
+                Save();
+                return CurrentSettings;
+            }
+
+            try
+            {
+                string json = File.ReadAllText(_settingsFilePath, Encoding.UTF8);
+                var settings = JsonSerializer.Deserialize<AppSettings>(json);
+                if (settings != null)
+                {
+                    settings.Sanitize();
+                    CurrentSettings = settings;
+                    return CurrentSettings;
+                }
+            }
+            catch (IOException ex)
+            {
+                // Transient file lock (e.g., AV/backup): keep in-memory defaults without overwriting disk
+                AppLogger.LogError("SettingsService.Load(IO)", ex);
+                CurrentSettings = AppSettings.CreateDefault();
+                return CurrentSettings;
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                AppLogger.LogError("SettingsService.Load(Access)", ex);
+                CurrentSettings = AppSettings.CreateDefault();
+                return CurrentSettings;
+            }
+            catch (JsonException ex)
+            {
+                AppLogger.LogError("SettingsService.Load(Json)", ex);
+                BackupCorruptConfig();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("SettingsService.Load", ex);
+                BackupCorruptConfig();
+            }
+
+            // JSON was null or corrupt: preserve backup above, then reset safely
+            CurrentSettings = AppSettings.CreateDefault();
+            Save();
+            return CurrentSettings;
+        }
+
+        private void BackupCorruptConfig()
+        {
             try
             {
                 if (File.Exists(_settingsFilePath))
                 {
-                    string json = File.ReadAllText(_settingsFilePath);
-                    var settings = JsonSerializer.Deserialize<AppSettings>(json);
-                    if (settings != null)
-                    {
-                        settings.Sanitize();
-                        CurrentSettings = settings;
-                        return CurrentSettings;
-                    }
+                    string backupPath = $"{_settingsFilePath}.corrupt.{DateTime.UtcNow:yyyyMMddHHmmss}.bak";
+                    File.Copy(_settingsFilePath, backupPath, overwrite: true);
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Failed to load settings: {ex.Message}");
+                AppLogger.LogError("SettingsService.BackupCorruptConfig", ex);
             }
-
-            CurrentSettings = AppSettings.CreateDefault();
-            Save();
-            return CurrentSettings;
         }
 
         public void Save()
@@ -73,14 +116,14 @@ namespace WPMOverlay.Services
 
                 string json = JsonSerializer.Serialize(CurrentSettings, JsonOptions);
                 string tempPath = _settingsFilePath + ".tmp";
-                File.WriteAllText(tempPath, json);
+                File.WriteAllText(tempPath, json, Utf8NoBom);
                 File.Move(tempPath, _settingsFilePath, overwrite: true);
 
                 SettingsUpdated?.Invoke(CurrentSettings);
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Failed to save settings: {ex.Message}");
+                AppLogger.LogError("SettingsService.Save", ex);
             }
         }
 

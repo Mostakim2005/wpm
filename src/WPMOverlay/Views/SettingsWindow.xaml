@@ -3,101 +3,20 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="WPM Overlay - Settings &amp; Customization"
         Icon="pack://application:,,,/WPMOverlay;component/app_icon.ico"
-        Height="600" Width="680"
+        Height="640" Width="700"
+        MinHeight="480" MinWidth="600"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppWindowBackgroundBrush}"
         Foreground="{DynamicResource AppTextPrimaryBrush}"
         FontFamily="Segoe UI"
-        ResizeMode="NoResize">
+        ResizeMode="CanResizeWithGrip">
 
     <Window.Resources>
-        <!-- Dynamic ComboBox ToggleButton -->
-        <ControlTemplate x:Key="DynamicComboBoxToggleButton" TargetType="{x:Type ToggleButton}">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition />
-                    <ColumnDefinition Width="28" />
-                </Grid.ColumnDefinitions>
-                <Border x:Name="Border" Grid.ColumnSpan="2" CornerRadius="6" Background="{DynamicResource AppInputBackgroundBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" />
-                <Border Grid.Column="0" Margin="1" Background="{DynamicResource AppInputBackgroundBrush}" CornerRadius="5,0,0,5" />
-                <Path x:Name="Arrow" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" Data="M 0 0 L 4 4 L 8 0 Z" Fill="{DynamicResource AppTextSecondaryBrush}" />
-            </Grid>
-            <ControlTemplate.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
-                    <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource AppAccentBrush}" />
-                </Trigger>
-                <Trigger Property="IsChecked" Value="True">
-                    <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AppAccentBrush}" />
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
-
-        <!-- Dynamic High-Contrast ComboBox Item Style -->
-        <Style TargetType="{x:Type ComboBoxItem}">
-            <Setter Property="Background" Value="{DynamicResource AppSurfaceBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
-            <Setter Property="Padding" Value="10,8" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type ComboBoxItem}">
-                        <Border x:Name="ItemBorder" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="4" Margin="2,1">
-                            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsHighlighted" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AppAccentBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource AppTextOnAccentBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource AppAccentBrush}" />
-                                <Setter Property="Foreground" Value="{DynamicResource AppTextOnAccentBrush}" />
-                                <Setter Property="FontWeight" Value="SemiBold" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <!-- Fully Themed Dynamic ComboBox with Tokenized Popup -->
-        <Style x:Key="DynamicComboBoxStyle" TargetType="{x:Type ComboBox}">
-            <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}" />
-            <Setter Property="Background" Value="{DynamicResource AppInputBackgroundBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="10,6" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type ComboBox}">
-                        <Grid>
-                            <ToggleButton x:Name="ToggleButton" Template="{StaticResource DynamicComboBoxToggleButton}" Focusable="false" IsChecked="{Binding Path=IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}" ClickMode="Press" />
-                            <ContentPresenter x:Name="ContentSite" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" Margin="10,6,28,6" VerticalAlignment="Center" HorizontalAlignment="Left">
-                                <ContentPresenter.Resources>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}"/>
-                                    </Style>
-                                </ContentPresenter.Resources>
-                            </ContentPresenter>
-                            <Popup x:Name="Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Slide">
-                                <Grid x:Name="DropDown" SnapsToDevicePixels="True" MinWidth="{TemplateBinding ActualWidth}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
-                                    <Border x:Name="DropDownBorder" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppAccentBrush}" BorderThickness="1.5" CornerRadius="6" Margin="0,2,0,0">
-                                        <Border.Effect>
-                                            <DropShadowEffect BlurRadius="14" ShadowDepth="4" Direction="270" Color="#000000" Opacity="0.45"/>
-                                        </Border.Effect>
-                                        <ScrollViewer Margin="4" SnapsToDevicePixels="True">
-                                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
-                                        </ScrollViewer>
-                                    </Border>
-                                </Grid>
-                            </Popup>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/WPMOverlay;component/Styles/SharedStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Window.Resources>
 
     <Grid Margin="20">
@@ -108,13 +27,13 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <TextBlock x:Name="HeaderTitle" Grid.Row="0" Text="⚙️ Overlay Settings &amp; Personalization" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AppAccentBrush}" Margin="0,0,0,16"/>
+        <TextBlock x:Name="HeaderTitle" Grid.Row="0" Text="Overlay Settings &amp; Personalization" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AppAccentBrush}" Margin="0,0,0,14"/>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="0,0,10,0">
 
-                <!-- SECTION 1: ADAPTIVE THEMES -->
-                <GroupBox x:Name="GroupThemes" Header="🎨 Adaptive Themes (Color Theory Systems)" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
+                <!-- SECTION 1: ADAPTIVE THEMES & CUSTOM COLORS -->
+                <GroupBox x:Name="GroupThemes" Header="Adaptive Themes &amp; Custom Colors" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
                     <StackPanel>
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>
@@ -122,7 +41,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Select Theme:" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" FontWeight="SemiBold"/>
-                            <ComboBox Grid.Column="1" x:Name="CmbPreset" Style="{StaticResource DynamicComboBoxStyle}" SelectionChanged="CmbPreset_SelectionChanged">
+                            <ComboBox Grid.Column="1" x:Name="CmbPreset" Style="{StaticResource DynamicComboBoxStyle}" SelectionChanged="CmbPreset_SelectionChanged" AutomationProperties.Name="Theme Preset Selector">
                                 <ComboBoxItem Content="CyberDark (Default Balanced Slate)" Tag="CyberDark"/>
                                 <ComboBoxItem Content="LightBlue (Crisp Daytime Ice &amp; Ocean Cyan)" Tag="LightBlue"/>
                                 <ComboBoxItem Content="Glassmorphism (Frosted Translucent Glass)" Tag="Glassmorphism"/>
@@ -136,7 +55,7 @@
                         </Grid>
 
                         <!-- Live In-Dialog Preview Swatch -->
-                        <Border x:Name="PreviewBorder" CornerRadius="8" BorderThickness="1.5" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Padding="12,8" Margin="0,4,0,2">
+                        <Border x:Name="PreviewBorder" CornerRadius="8" BorderThickness="1.5" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Padding="12,8" Margin="0,4,0,8">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -146,16 +65,58 @@
                                     <TextBlock x:Name="TxtPreviewTitle" Text="Live Theme Preview" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppAccentBrush}"/>
                                     <TextBlock x:Name="TxtPreviewSub" Text="15s: 64 WPM  |  Avg: 52 WPM  |  Last: 48 WPM" FontSize="12" FontFamily="Consolas, Segoe UI" Foreground="{DynamicResource AppTextPrimaryBrush}" Margin="0,2,0,0"/>
                                 </StackPanel>
-                                <Border Grid.Column="1" x:Name="PreviewBadge" CornerRadius="4" Padding="6,2" Background="{DynamicResource AppHighlightBrush}" VerticalAlignment="Center">
-                                    <TextBlock x:Name="TxtPreviewBadge" Text="96% Acc" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource AppSurfaceBrush}"/>
+                                <Border Grid.Column="1" x:Name="PreviewBadge" CornerRadius="4" Padding="8,3" Background="{DynamicResource AppHighlightBrush}" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtPreviewBadge" Text="96% Acc" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AppTextOnHighlightBrush}"/>
                                 </Border>
                             </Grid>
                         </Border>
+
+                        <!-- Toggle Custom Color Pickers -->
+                        <Button x:Name="BtnToggleCustomColors" Content="Customize Individual Hex Colors" Click="BtnToggleCustomColors_Click" HorizontalAlignment="Left" Padding="10,5" FontSize="12"/>
+
+                        <UniformGrid x:Name="CustomColorsGrid" Columns="2" Margin="0,10,0,0" Visibility="Collapsed">
+                            <!-- Background -->
+                            <StackPanel Orientation="Horizontal" Margin="0,4,8,4">
+                                <TextBlock Text="Background:" Width="95" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+                                <TextBox x:Name="TxtBgHex" Width="96" TextChanged="HexColorBox_TextChanged" AutomationProperties.Name="Background Hex Color"/>
+                                <Button Tag="Background" Click="PickColor_Click" Content="Pick" Margin="6,0,0,0" Padding="8,4" FontSize="11" Background="{DynamicResource AppBackgroundBrush}" Foreground="{DynamicResource AppTextPrimaryBrush}"/>
+                            </StackPanel>
+                            <!-- Border -->
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                <TextBlock Text="Border:" Width="95" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+                                <TextBox x:Name="TxtBorderHex" Width="96" TextChanged="HexColorBox_TextChanged" AutomationProperties.Name="Border Hex Color"/>
+                                <Button Tag="Border" Click="PickColor_Click" Content="Pick" Margin="6,0,0,0" Padding="8,4" FontSize="11" Background="{DynamicResource AppBorderBrush}" Foreground="{DynamicResource AppTextPrimaryBrush}"/>
+                            </StackPanel>
+                            <!-- Accent -->
+                            <StackPanel Orientation="Horizontal" Margin="0,4,8,4">
+                                <TextBlock Text="Accent:" Width="95" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+                                <TextBox x:Name="TxtAccentHex" Width="96" TextChanged="HexColorBox_TextChanged" AutomationProperties.Name="Accent Hex Color"/>
+                                <Button Tag="Accent" Click="PickColor_Click" Content="Pick" Margin="6,0,0,0" Padding="8,4" FontSize="11" Background="{DynamicResource AppAccentBrush}" Foreground="{DynamicResource AppTextOnAccentBrush}"/>
+                            </StackPanel>
+                            <!-- Highlight -->
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                <TextBlock Text="Highlight:" Width="95" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+                                <TextBox x:Name="TxtHighlightHex" Width="96" TextChanged="HexColorBox_TextChanged" AutomationProperties.Name="Highlight Hex Color"/>
+                                <Button Tag="Highlight" Click="PickColor_Click" Content="Pick" Margin="6,0,0,0" Padding="8,4" FontSize="11" Background="{DynamicResource AppHighlightBrush}" Foreground="{DynamicResource AppTextOnHighlightBrush}"/>
+                            </StackPanel>
+                            <!-- Primary Text -->
+                            <StackPanel Orientation="Horizontal" Margin="0,4,8,4">
+                                <TextBlock Text="Primary Text:" Width="95" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+                                <TextBox x:Name="TxtPrimaryHex" Width="96" TextChanged="HexColorBox_TextChanged" AutomationProperties.Name="Primary Text Hex Color"/>
+                                <Button Tag="TextPrimary" Click="PickColor_Click" Content="Pick" Margin="6,0,0,0" Padding="8,4" FontSize="11"/>
+                            </StackPanel>
+                            <!-- Secondary Text -->
+                            <StackPanel Orientation="Horizontal" Margin="0,4,0,4">
+                                <TextBlock Text="Secondary Text:" Width="95" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+                                <TextBox x:Name="TxtSecondaryHex" Width="96" TextChanged="HexColorBox_TextChanged" AutomationProperties.Name="Secondary Text Hex Color"/>
+                                <Button Tag="TextSecondary" Click="PickColor_Click" Content="Pick" Margin="6,0,0,0" Padding="8,4" FontSize="11"/>
+                            </StackPanel>
+                        </UniformGrid>
                     </StackPanel>
                 </GroupBox>
 
                 <!-- SECTION 2: DIMENSIONS & TRANSPARENCY -->
-                <GroupBox x:Name="GroupSize" Header="📐 Size, Scaling &amp; Transparency" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
+                <GroupBox x:Name="GroupSize" Header="Size, Scaling &amp; Transparency" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
                     <StackPanel>
                         <!-- Opacity -->
                         <Grid Margin="0,0,0,10">
@@ -165,7 +126,7 @@
                                 <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Overlay Opacity:" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
-                            <Slider Grid.Column="1" x:Name="SliderOpacity" Minimum="0.4" Maximum="1.0" Value="0.95" SmallChange="0.05" LargeChange="0.1" ValueChanged="SliderOpacity_ValueChanged"/>
+                            <Slider Grid.Column="1" x:Name="SliderOpacity" Minimum="0.2" Maximum="1.0" Value="0.95" SmallChange="0.05" LargeChange="0.1" ValueChanged="SliderOpacity_ValueChanged" AutomationProperties.Name="Overlay Opacity"/>
                             <TextBlock Grid.Column="2" x:Name="TxtOpacityVal" Text="95%" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource AppAccentBrush}" FontWeight="SemiBold"/>
                         </Grid>
 
@@ -177,16 +138,20 @@
                                 <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Scale Factor:" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
-                            <Slider Grid.Column="1" x:Name="SliderScale" Minimum="0.75" Maximum="1.6" Value="1.0" SmallChange="0.05" LargeChange="0.1" ValueChanged="SliderScale_ValueChanged"/>
+                            <Slider Grid.Column="1" x:Name="SliderScale" Minimum="0.5" Maximum="2.0" Value="1.0" SmallChange="0.05" LargeChange="0.1" ValueChanged="SliderScale_ValueChanged" AutomationProperties.Name="Overlay Scale Factor"/>
                             <TextBlock Grid.Column="2" x:Name="TxtScaleVal" Text="1.0x" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource AppAccentBrush}" FontWeight="SemiBold"/>
                         </Grid>
                     </StackPanel>
                 </GroupBox>
 
-                <!-- SECTION 3: AUTO-HIDE & IDLE BEHAVIOR -->
-                <GroupBox x:Name="GroupVisibility" Header="⏱️ Visibility, Auto-Hide &amp; Idle Retention" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
+                <!-- SECTION 3: HUD MODE, AUTO-HIDE & SMOOTHING -->
+                <GroupBox x:Name="GroupVisibility" Header="HUD Mode, Smoothing &amp; Auto-Hide" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
                     <StackPanel>
-                        <CheckBox x:Name="ChkAutoHide" Content="Auto-hide overlay when not typing (pops in as soon as you type)" Foreground="{DynamicResource AppTextPrimaryBrush}" Margin="0,0,0,10"/>
+                        <CheckBox x:Name="ChkMiniMode" Content="Mini Pill Mode (compact single-number HUD)" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkSmoothCounter" Content="Smooth animated counter transitions" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkShowWpmSuffix" Content="Show 'wpm' / 'WPM' unit suffix" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkClickThrough" Content="Click-through mode (mouse passes through HUD; Ctrl+Alt+T toggles)" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkAutoHide" Content="Auto-hide overlay when not typing (pops in as soon as you type)" Margin="0,0,0,10"/>
 
                         <!-- Delay slider: Snapped strictly to 1-second whole integer increments -->
                         <Grid Margin="0,0,0,10">
@@ -196,38 +161,38 @@
                                 <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="Auto-Hide Delay:" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
-                            <Slider Grid.Column="1" x:Name="SliderHideDelay" Minimum="1" Maximum="15" Value="4" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1" ValueChanged="SliderHideDelay_ValueChanged"/>
+                            <Slider Grid.Column="1" x:Name="SliderHideDelay" Minimum="1" Maximum="15" Value="4" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="1" LargeChange="1" ValueChanged="SliderHideDelay_ValueChanged" AutomationProperties.Name="Auto-Hide Delay Seconds"/>
                             <TextBlock Grid.Column="2" x:Name="TxtDelayVal" Text="4s" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource AppAccentBrush}" FontWeight="Bold"/>
                         </Grid>
 
-                        <!-- Idle retention description -->
-                        <TextBlock Text="💡 Idle Retention: When idle, the overlay retains and shows your last active session speed and peak burst rather than resetting to a flat 0." FontSize="11" Foreground="{DynamicResource AppTextSecondaryBrush}" TextWrapping="Wrap"/>
+                        <TextBlock Text="Idle Retention: When idle, the overlay keeps your last active session speed and peak burst rather than resetting to zero." FontSize="11.5" Foreground="{DynamicResource AppTextSecondaryBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </GroupBox>
 
                 <!-- SECTION 4: METRICS TOGGLE -->
-                <GroupBox x:Name="GroupMetrics" Header="📊 Visible Metric Chips (Configure Layout)" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
+                <GroupBox x:Name="GroupMetrics" Header="Visible Metric Chips (Full HUD Layout)" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,14" Padding="12">
                     <StackPanel>
                         <TextBlock Text="Toggle on/off any metric from your layout:" Foreground="{DynamicResource AppTextSecondaryBrush}" Margin="0,0,0,8"/>
                         <WrapPanel>
-                            <CheckBox x:Name="Chk15s" Content="15s Rolling WPM" Foreground="{DynamicResource AppTextPrimaryBrush}" Width="145" Margin="0,4,10,4"/>
-                            <CheckBox x:Name="Chk30s" Content="30s Rolling WPM" Foreground="{DynamicResource AppTextPrimaryBrush}" Width="145" Margin="0,4,10,4"/>
-                            <CheckBox x:Name="Chk60s" Content="60s Rolling WPM" Foreground="{DynamicResource AppTextPrimaryBrush}" Width="145" Margin="0,4,10,4"/>
-                            <CheckBox x:Name="Chk5m" Content="5m Sustained WPM" Foreground="{DynamicResource AppTextPrimaryBrush}" Width="145" Margin="0,4,10,4"/>
-                            <CheckBox x:Name="ChkTop" Content="Top WPM Record" Foreground="{DynamicResource AppTextPrimaryBrush}" Width="145" Margin="0,4,10,4"/>
-                            <CheckBox x:Name="ChkAvg" Content="Average WPM" Foreground="{DynamicResource AppTextPrimaryBrush}" Width="145" Margin="0,4,10,4"/>
-                            <CheckBox x:Name="ChkLast" Content="Last Session WPM" Foreground="{DynamicResource AppTextPrimaryBrush}" Width="145" Margin="0,4,10,4"/>
+                            <CheckBox x:Name="Chk15s" Content="15s Rolling WPM" Width="155" Margin="0,4,10,4"/>
+                            <CheckBox x:Name="Chk30s" Content="30s Rolling WPM" Width="155" Margin="0,4,10,4"/>
+                            <CheckBox x:Name="Chk60s" Content="60s Rolling WPM" Width="155" Margin="0,4,10,4"/>
+                            <CheckBox x:Name="Chk5m" Content="5m Sustained WPM" Width="155" Margin="0,4,10,4"/>
+                            <CheckBox x:Name="ChkTop" Content="Top WPM Record" Width="155" Margin="0,4,10,4"/>
+                            <CheckBox x:Name="ChkAvg" Content="Average WPM" Width="155" Margin="0,4,10,4"/>
+                            <CheckBox x:Name="ChkLast" Content="Last Session WPM" Width="155" Margin="0,4,10,4"/>
                         </WrapPanel>
                     </StackPanel>
                 </GroupBox>
 
-                <!-- SECTION 5: ACCURACY & PENALTY -->
-                <GroupBox x:Name="GroupAccuracy" Header="🚀 System &amp; Net Accuracy" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,10" Padding="12">
+                <!-- SECTION 5: SYSTEM, HOTKEYS & ACCURACY -->
+                <GroupBox x:Name="GroupAccuracy" Header="System, Hotkeys &amp; Net Accuracy" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Margin="0,0,0,10" Padding="12">
                     <StackPanel>
-                        <CheckBox x:Name="ChkStartWindows" Content="Start automatically with Windows (background boot)" Foreground="{DynamicResource AppTextPrimaryBrush}" Margin="0,0,0,8"/>
-                        <CheckBox x:Name="ChkAlwaysOnTop" Content="Always keep overlay on top of other windows" Foreground="{DynamicResource AppTextPrimaryBrush}" Margin="0,0,0,10"/>
+                        <CheckBox x:Name="ChkStartWindows" Content="Start automatically with Windows (background boot)" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkAlwaysOnTop" Content="Always keep overlay on top of other windows" Margin="0,0,0,8"/>
+                        <CheckBox x:Name="ChkGlobalHotkeys" Content="Enable global hotkeys (Ctrl+Alt+W hide, Ctrl+Alt+P pause, Ctrl+Alt+T click-through)" Margin="0,0,0,10"/>
 
-                        <!-- Backspace penalty with Help Icon -->
+                        <!-- Backspace penalty with keyboard-accessible Help Button -->
                         <Grid Margin="0,0,0,6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -236,29 +201,34 @@
                                 <ColumnDefinition Width="50"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Error Correction Penalty:" VerticalAlignment="Center" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
-                            
-                            <!-- Help Icon Button with Tooltip -->
-                            <Border Grid.Column="1" Width="18" Height="18" CornerRadius="9" Background="{DynamicResource AppSurfaceElevatedBrush}" BorderBrush="{DynamicResource AppAccentBrush}" BorderThickness="1" Margin="6,0,12,0" Cursor="Help">
-                                <Border.ToolTip>
-                                    <ToolTip Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppAccentBrush}" BorderThickness="1.5" Padding="12" Foreground="{DynamicResource AppTextPrimaryBrush}" MaxWidth="360">
-                                        <StackPanel>
-                                            <TextBlock Text="ℹ️ How Error Penalty Works" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource AppAccentBrush}" Margin="0,0,0,6"/>
-                                            <TextBlock Text="When you make a typing mistake and delete it using Backspace, this penalty ensures errors don't artificially inflate your speed:" FontSize="11.5" Foreground="{DynamicResource AppTextPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                                            <TextBlock Text="• 0.5x (Lenient): Softer penalty, forgiving for beginner practice." FontSize="11" Foreground="{DynamicResource AppTextSecondaryBrush}" Margin="0,0,0,2"/>
-                                            <TextBlock Text="• 1.0x (Standard - Recommended): Deducts the erased character plus penalizes the wasted keystroke." FontSize="11" Foreground="{DynamicResource AppHighlightBrush}" Margin="0,0,0,2"/>
-                                            <TextBlock Text="• 1.5x - 2.0x (Strict Practice): Heavily penalizes typos to train 100% accuracy and muscle memory." FontSize="11" Foreground="{DynamicResource AppDangerBrush}" Margin="0,0,0,6"/>
-                                            <TextBlock Text="Formula: Net Words = (Typed - (Backspaces × (1 + Penalty))) / 5" FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource AppAccentBrush}"/>
-                                        </StackPanel>
-                                    </ToolTip>
-                                </Border.ToolTip>
-                                <TextBlock Text="?" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AppAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
 
-                            <Slider Grid.Column="2" x:Name="SliderPenalty" Minimum="0.5" Maximum="2.0" Value="1.0" SmallChange="0.25" LargeChange="0.5" ValueChanged="SliderPenalty_ValueChanged"/>
+                            <Button Grid.Column="1"
+                                    x:Name="BtnPenaltyHelp"
+                                    Click="BtnPenaltyHelp_Click"
+                                    Width="22" Height="22"
+                                    Padding="0"
+                                    Margin="6,0,12,0"
+                                    Content="?"
+                                    FontSize="11"
+                                    FontWeight="Bold"
+                                    Foreground="{DynamicResource AppAccentBrush}"
+                                    AutomationProperties.Name="Explain error correction penalty formula"
+                                    ToolTip="Click or press Enter to view how backspace penalties work"/>
+
+                            <Slider Grid.Column="2" x:Name="SliderPenalty" Minimum="0.5" Maximum="2.0" Value="1.0" SmallChange="0.25" LargeChange="0.5" ValueChanged="SliderPenalty_ValueChanged" AutomationProperties.Name="Error Correction Penalty Multiplier"/>
                             <TextBlock Grid.Column="3" x:Name="TxtPenaltyVal" Text="1.0x" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource AppAccentBrush}" FontWeight="SemiBold"/>
                         </Grid>
 
-                        <TextBlock Text="Hover over the [?] above to see how backspace penalties train typing precision." FontSize="11" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
+                        <Border x:Name="PenaltyHelpBox" Visibility="Collapsed" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppAccentBrush}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,4,0,0">
+                            <StackPanel>
+                                <TextBlock Text="How Error Penalty Works" FontWeight="Bold" FontSize="12.5" Foreground="{DynamicResource AppAccentBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="Deducts erased characters plus wasted correction keystrokes so fast sloppy typing cannot outscore accurate typing:" FontSize="11.5" Foreground="{DynamicResource AppTextPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                <TextBlock Text="• 0.5x (Lenient): Forgiving for beginner practice." FontSize="11" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
+                                <TextBlock Text="• 1.0x (Standard): Deducts erased character + wasted keystroke." FontSize="11" Foreground="{DynamicResource AppHighlightBrush}"/>
+                                <TextBlock Text="• 1.5x - 2.0x (Strict): Trains high precision." FontSize="11" Foreground="{DynamicResource AppDangerBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="Formula: Net Words = (Typed - (Backspaces × (1 + Penalty))) / 5" FontSize="10.5" FontFamily="Consolas" Foreground="{DynamicResource AppAccentBrush}"/>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </GroupBox>
 
@@ -267,14 +237,11 @@
 
         <!-- Footer Actions -->
         <Grid Grid.Row="2" Margin="0,12,0,0">
-            <Button Content="Reset Defaults" Click="ResetDefaults_Click" HorizontalAlignment="Left" Padding="12,6" Background="{DynamicResource AppSurfaceElevatedBrush}" Foreground="{DynamicResource AppTextSecondaryBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Cursor="Hand"/>
+            <Button Content="Reset Defaults" Click="ResetDefaults_Click" HorizontalAlignment="Left" Padding="12,6" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <!-- Live Apply Button -->
-                <Button Content="👁️ Apply Now" Click="Apply_Click" Padding="14,6" Margin="0,0,10,0" Background="{DynamicResource AppSurfaceElevatedBrush}" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppAccentBrush}" Cursor="Hand" FontWeight="SemiBold" ToolTip="Preview changes live on the floating overlay without saving to disk"/>
-                <!-- Save & Close -->
-                <Button Content="💾 Save &amp; Close" Click="SaveClose_Click" Padding="18,6" Margin="0,0,10,0" Background="{DynamicResource AppAccentBrush}" Foreground="{DynamicResource AppTextOnAccentBrush}" BorderBrush="{DynamicResource AppAccentBrush}" Cursor="Hand" FontWeight="SemiBold"/>
-                <!-- Cancel -->
-                <Button Content="Cancel" Click="Cancel_Click" Padding="14,6" Background="{DynamicResource AppSurfaceElevatedBrush}" Foreground="{DynamicResource AppTextSecondaryBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Cursor="Hand"/>
+                <Button Content="Apply Now" Click="Apply_Click" Padding="14,6" Margin="0,0,10,0" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppAccentBrush}" FontWeight="SemiBold" ToolTip="Preview changes live on the floating overlay without saving to disk"/>
+                <Button Content="Save &amp; Close" IsDefault="True" Click="SaveClose_Click" Padding="18,6" Margin="0,0,10,0" Background="{DynamicResource AppAccentBrush}" Foreground="{DynamicResource AppTextOnAccentBrush}" BorderBrush="{DynamicResource AppAccentBrush}" FontWeight="SemiBold"/>
+                <Button Content="Cancel" IsCancel="True" Click="Cancel_Click" Padding="14,6" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
             </StackPanel>
         </Grid>
     </Grid>

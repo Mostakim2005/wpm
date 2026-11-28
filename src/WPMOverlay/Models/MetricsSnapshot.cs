@@ -13,5 +13,9 @@ namespace WPMOverlay.Models
         double LastFinished60sWpm,
         double LastFinished5mWpm,
         double LastFinishedAccuracy,
-        StatsSummary Summary);
+        StatsSummary Summary,
+        long LastKeystrokeTicks = 0,
+        bool IsHookActive = true,
+        int HookErrorCode = 0,
+        bool IsPaused = false);
 }

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WPM Overlay — Visual Guide &amp; Architecture Dashboard</title>
+  <script type="module">
+    try {
+      const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
+      mermaid.initialize({ startOnLoad: true, theme: 'dark' });
+    } catch {
+      document.querySelectorAll('.mermaid').forEach(el => {
+        el.dataset.offline = 'true';
+      });
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --surface: #131c2e;
+      --surface-2: #1b2740;
+      --border: #2b3a55;
+      --text: #f1f5f9;
+      --muted: #a8b6cc;
+      --accent: #7dd3fc;
+      --accent-strong: #38bdf8;
+      --accent-ink: #082f49;
+      --success: #6ee7b7;
+      --success-bg: rgba(16, 185, 129, 0.14);
+      --warn: #fcd34d;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --danger: #fca5a5;
+      --danger-bg: rgba(239, 68, 68, 0.14);
+      --code-bg: #080e19;
+      --shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+    }
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #e8eef7;
+      --border: #b8c6da;
+      --text: #0f172a;
+      --muted: #44546b;
+      --accent: #075985;
+      --accent-strong: #0369a1;
+      --accent-ink: #ffffff;
+      --success: #065f46;
+      --success-bg: rgba(5, 150, 105, 0.12);
+      --warn: #78350f;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --danger: #7f1d1d;
+      --danger-bg: rgba(220, 38, 38, 0.12);
+      --code-bg: #0b1220;
+      --shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 28px 20px 56px;
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    a { color: var(--accent-strong); }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 18px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 20px;
+      margin-bottom: 22px;
+    }
+    h1 { font-size: clamp(1.5rem, 3vw, 2rem); color: var(--accent); letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); max-width: 720px; margin-top: 6px; }
+    .meta { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .pill {
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .theme-toggle {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .theme-toggle:hover, .theme-toggle:focus-visible { border-color: var(--accent-strong); outline: none; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 22px; }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 600;
+      font-size: 0.92rem;
+    }
+    .tab-btn:hover { border-color: var(--accent-strong); }
+    .tab-btn.active { background: var(--accent-strong); color: var(--accent-ink); border-color: var(--accent-strong); }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; animation: rise 160ms ease-out; }
+    @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    .section-head { margin-bottom: 14px; }
+    .section-head h2 { font-size: 1.25rem; color: var(--accent); }
+    .section-head p { color: var(--muted); font-size: 0.95rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+    .card-title { font-size: 0.98rem; font-weight: 700; color: var(--text); word-break: break-word; }
+    .badge { font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+    .badge-feature { background: var(--success-bg); color: var(--success); }
+    .badge-human { background: var(--warn-bg); color: var(--warn); }
+    .badge-agent { background: var(--success-bg); color: var(--success); }
+    .badge-trap { background: var(--danger-bg); color: var(--danger); }
+    .summary { color: var(--accent); font-weight: 600; font-size: 0.9rem; padding-left: 10px; border-left: 3px solid var(--accent); }
+    .card p { font-size: 0.9rem; color: var(--text); }
+    .card p strong { color: var(--accent); }
+    .anchor {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.78rem;
+      background: var(--code-bg);
+      color: #cbd5e1;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid #24324a;
+      overflow-wrap: anywhere;
+      margin-top: auto;
+    }
+    .anchor b { color: #7dd3fc; font-weight: 600; }
+    .mermaid-box {
+      background: var(--code-bg);
+      border: 1px solid #24324a;
+      border-radius: 10px;
+      padding: 16px;
+      overflow-x: auto;
+    }
+    .mermaid { display: flex; justify-content: center; min-width: 520px; color: #cbd5e1; font-size: 0.85rem; }
+    .split { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
+    .note {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--accent-strong);
+      border-radius: 8px;
+      padding: 12px 14px;
+      color: var(--text);
+      font-size: 0.9rem;
+      margin-bottom: 16px;
+    }
+    .search {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font: inherit;
+      margin-bottom: 16px;
+    }
+    .search:focus { outline: 2px solid var(--accent-strong); outline-offset: 1px; }
+    .empty { color: var(--muted); font-style: italic; padding: 18px; display: none; }
+    footer { margin-top: 34px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.84rem; }
+    code { font-family: ui-monospace, Consolas, monospace; background: var(--code-bg); color: #cbd5e1; padding: 1px 5px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>WPM Overlay — Visual Guide</h1>
+    <p class="subtitle">Plain-English map of what the app does, how it works, what failed before, and which invariants must never be broken.</p>
+    <div class="meta">
+      <span class="pill">C# / .NET 8 WPF</span>
+      <span class="pill">Windows 10 &amp; 11 · x64 · PerMonitorV2</span>
+      <span class="pill">SQLite · local only</span>
+      <span class="pill">v1.4.0+</span>
+    </div>
+  </div>
+  <button class="theme-toggle" id="themeBtn" type="button" aria-label="Switch color theme">Switch to Light Mode</button>
+</header>
+
+<div class="tabs" role="tablist" aria-label="Documentation sections">
+  <button class="tab-btn active" role="tab" aria-selected="true" data-tab="intent">1. Intent &amp; Features</button>
+  <button class="tab-btn" role="tab" aria-selected="false" data-tab="arch">2. Visual Architecture</button>
+  <button class="tab-btn" role="tab" aria-selected="false" data-tab="decisions">3. Decisions &amp; Pivots</button>
+  <button class="tab-btn" role="tab" aria-selected="false" data-tab="traps">4. Landmines</button>
+</div>
+
+<!-- TAB 1 -->
+<section id="intent" class="tab-panel active" role="tabpanel">
+  <div class="section-head">
+    <h2>What the user wants (and must keep)</h2>
+    <p>Source of truth: <code>docs/PRODUCT.md</code>. Search by feature, alias, or symbol.</p>
+  </div>
+  <input class="search" id="featureSearch" type="search" placeholder="Filter features… e.g. pill, smooth, hotkey, theme, CSV" aria-label="Filter features" />
+  <div class="grid" id="featureGrid">
+
+    <article class="card" data-search="system wide keystroke tracking global hook WH_KEYBOARD_LL IME sticky modifier">
+      <div class="card-header"><span class="card-title">System-Wide Keystroke Tracking</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Captures typing across Windows via WH_KEYBOARD_LL with UIPI sticky-modifier recovery and IME scan-code awareness.</div>
+      <p><strong>User intention:</strong> Works in browsers, IDEs, chat apps, and games without locking out after Win+L or UAC prompts.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/KeyboardHook.cs :: HookCallback, IsShortcutChordActive, IsIgnoredKey</div>
+    </article>
+
+    <article class="card" data-search="rolling WPM metrics 15s 30s 60s live speed sliding window">
+      <div class="card-header"><span class="card-title">Rolling WPM Metrics</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Live typing speed across 15s, 30s, and 60s windows, sleeping with zero idle CPU once typing ends.</div>
+      <p><strong>User intention:</strong> React quickly to bursts while showing steadier medium-term pace.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/TypingEngine.cs :: RunCalcLoopAsync, ProcessTick, CalculateWindowWpmLocked</div>
+    </article>
+
+    <article class="card" data-search="five minute sustained WPM 5m burst stitching active time">
+      <div class="card-header"><span class="card-title">Five-Minute Sustained WPM</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Stitches active typing bursts together and ignores reading pauses.</div>
+      <p><strong>User intention:</strong> A pause to think must not destroy a sustained five-minute pace.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/TypingEngine.cs :: CalculateSustained5mWpmLocked</div>
+    </article>
+
+    <article class="card" data-search="net WPM accuracy penalty backspace error correction honest speed">
+      <div class="card-header"><span class="card-title">Net WPM + Accuracy Penalty</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Deducts erased characters and wasted correction keystrokes via shared calculator helpers.</div>
+      <p><strong>User intention:</strong> Fast sloppy typing must never beat careful typing.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/TypingEngine.cs :: ComputeNetWpm, FinalizeSessionLocked</div>
+    </article>
+
+    <article class="card" data-search="smart keystroke anti spam filter key hold autorepeat mash chatter oscillation">
+      <div class="card-header"><span class="card-title">Smart Anti-Spam Filter</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Rejects hardware chatter, held keys, unbroken mashing, and two-key oscillation before metrics update.</div>
+      <p><strong>User intention:</strong> Accidental key holds must not create fake record scores.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/TypingEngine.cs :: IsValidTypingKeystroke</div>
+    </article>
+
+    <article class="card" data-search="mini pill smooth counter suffix livewpm compact HUD">
+      <div class="card-header"><span class="card-title">Mini Pill &amp; Smooth Counter</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Switch between full two-column HUD and a single-number pill with smooth interpolation and optional WPM suffix.</div>
+      <p><strong>User intention:</strong> Minimal distraction on screen with fluid LiveWPM-style updates.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Views/MainWindow.xaml.cs :: LerpTimer_Tick, RenderDisplayValues</div>
+    </article>
+
+    <article class="card" data-search="click through global hotkey pause Ctrl+Alt+W Ctrl+Alt+P Ctrl+Alt+T">
+      <div class="card-header"><span class="card-title">Click-Through &amp; Global Hotkeys</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Pass clicks through the visible overlay and toggle hide/pause/click-through globally.</div>
+      <p><strong>User intention:</strong> Keep the HUD over editors or games without intercepting clicks.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Views/MainWindow.xaml.cs :: UpdateWindowClickThroughState, OnGlobalHotkeyPressed</div>
+    </article>
+
+    <article class="card" data-search="idle retention last session accuracy auto hide grace period">
+      <div class="card-header"><span class="card-title">Idle Retention &amp; Exact Auto-Hide</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Retains last session speed and accuracy and fades out after the exact 1–15s delay (starting on launch too).</div>
+      <p><strong>User intention:</strong> Short 1–4s delays work accurately and context menus never vanish mid-read.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Views/MainWindow.xaml.cs :: ResetAutoHideCountdown, TriggerAutoHideGracePeriod</div>
+    </article>
+
+    <article class="card" data-search="SQLite history analytics dashboard filter search backup CSV delete">
+      <div class="card-header"><span class="card-title">History Dashboard, Filters &amp; Backup</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">Local SQLite history with date-range and min-WPM filters, search, pagination, DB backup, and CSV export.</div>
+      <p><strong>User intention:</strong> Full ownership of typing records with fast filtering and safe backups.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/DatabaseService.cs :: GetRecentSessions, BackupDatabase, ExportToCsv</div>
+    </article>
+
+    <article class="card" data-search="adaptive themes WCAG AA contrast custom hex color picker SharedStyles">
+      <div class="card-header"><span class="card-title">WCAG AA Themes &amp; Custom Colors</span><span class="badge badge-feature">Active</span></div>
+      <div class="summary">All 9 presets and custom hex edits pass WCAG AA 4.5:1 contrast with fully tokenized controls.</div>
+      <p><strong>User intention:</strong> Zero Aero2 light-mode leaks and full custom color picking in Settings.</p>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/ThemeManager.cs :: ComputeTokens, ApplyTheme</div>
+    </article>
+
+  </div>
+  <p class="empty" id="featureEmpty">No features match that filter.</p>
+</section>
+
+<!-- TAB 2 -->
+<section id="arch" class="tab-panel" role="tabpanel">
+  <div class="section-head">
+    <h2>How the program fits together</h2>
+    <p>Full detail: <code>docs/ARCHITECTURE.md</code>.</p>
+  </div>
+
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-title">System Flow</div>
+    <div class="summary">Keyboard → hook → engine → SQLite → HUD, with SharedStyles, TrayIconService, and AppLogger alongside.</div>
+    <div class="mermaid-box">
+      <pre class="mermaid">
+flowchart TB
+    Keyboard[User Keyboard] -->|WM_KEYDOWN| Hook[KeyboardHook<br/>WH_KEYBOARD_LL + Hotkeys]
+    Hook -->|valid keystroke| Engine[TypingEngine<br/>rolling buffers + sleep]
+    Hook -->|Ctrl+Alt+W/P/T| HUD[MainWindow HUD]
+    Engine --> Calc[Windows + 5m + Net WPM]
+    Calc --> HUD
+    Engine -->|session ends| DB[(SQLite<br/>typing_history.db)]
+    DB --> History[HistoryWindow<br/>Filters + Backup + CSV]
+    Settings[SettingsService<br/>config.json + backup] --> Theme[ThemeManager<br/>WCAG AA Tokens]
+    Theme --> Styles[SharedStyles.xaml]
+    Styles --> HUD
+    Styles --> History
+    Styles --> SettingsUI[SettingsWindow]
+    Tray[TrayIconService] --> HUD
+      </pre>
+    </div>
+  </div>
+
+  <div class="split">
+    <div class="card">
+      <div class="card-title">Key Improvements</div>
+      <div class="summary">Lightweight runtime behavior inspired by LiveWPM without sacrificing WPM Overlay features.</div>
+      <p><strong>Zero idle churn:</strong> calc loop sleeps immediately on idle instead of ticking 305s.</p>
+      <p><strong>Async startup:</strong> SQLite loads off the UI thread after the HUD shows.</p>
+      <p><strong>Cached shadow:</strong> <code>BitmapCache</code> prevents re-blurring on every 150ms metric update.</p>
+      <p><strong>Dual releases:</strong> both self-contained portable and lightweight framework-dependent builds.</p>
+    </div>
+    <div class="card">
+      <div class="card-title">Verification Commands</div>
+      <div class="summary">Run before committing.</div>
+      <div class="anchor"><b>Build:</b> dotnet build WPMOverlay.sln -c Release --no-restore<br/><b>Test:</b> dotnet test WPMOverlay.sln -c Release --no-build<br/><b>Vulns:</b> dotnet list WPMOverlay.sln package --vulnerable --include-transitive</div>
+    </div>
+  </div>
+</section>
+
+<!-- TAB 3 -->
+<section id="decisions" class="tab-panel" role="tabpanel">
+  <div class="section-head">
+    <h2>Why it is built this way</h2>
+    <p>Full detail: <code>docs/DECISIONS_AND_TRAPS.md</code>.</p>
+  </div>
+  <div class="grid">
+    <article class="card">
+      <div class="card-header"><span class="card-title">WPF HUD + WinForms TrayIconService</span><span class="badge badge-agent">AGENT · APPROVED</span></div>
+      <div class="summary">Keep WPF for the overlay and isolate WinForms NotifyIcon inside TrayIconService.</div>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Services/TrayIconService.cs :: TrayIconService</div>
+    </article>
+    <article class="card">
+      <div class="card-header"><span class="card-title">SharedStyles Pack-URI Merging</span><span class="badge badge-agent">AGENT · APPROVED</span></div>
+      <div class="summary">Shared ResourceDictionary keeps buttons, checkboxes, menus, and ComboBoxes tokenized and standalone-testable.</div>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/Styles/SharedStyles.xaml :: DynamicComboBoxStyle</div>
+    </article>
+    <article class="card">
+      <div class="card-header"><span class="card-title">Dual Portable + Framework-Dependent Exes</span><span class="badge badge-human">DECIDED BY HUMAN</span></div>
+      <div class="summary">Tag releases ship both an all-in-one Portable.exe and a tiny FrameworkDependent.exe.</div>
+      <div class="anchor"><b>Code:</b> .github/workflows/release.yml :: publish-portable</div>
+    </article>
+    <article class="card">
+      <div class="card-header"><span class="card-title">Local-First SQLite + Patched Native Lib</span><span class="badge badge-human">DECIDED BY HUMAN</span></div>
+      <div class="summary">Private local SQLite with WAL backups and SQLitePCLRaw 2.1.13 CVE remediation.</div>
+      <div class="anchor"><b>Code:</b> src/WPMOverlay/WPMOverlay.csproj :: SQLitePCLRaw.bundle_e_sqlite3</div>
+    </article>
+  </div>
+</section>
+
+<!-- TAB 4 -->
+<section id="traps" class="tab-panel" role="tabpanel">
+  <div class="section-head">
+    <h2>Do not touch</h2>
+    <p>Full detail: <code>docs/DECISIONS_AND_TRAPS.md</code>.</p>
+  </div>
+  <div class="grid">
+    <article class="card">
+      <div class="card-header"><span class="card-title">Settings Initialization Order</span><span class="badge badge-trap">DO NOT TOUCH</span></div>
+      <div class="summary">Construct _tempSettings before InitializeComponent() and keep _isInitializing guards.</div>
+      <div class="anchor"><b>Protected:</b> SettingsWindow.xaml.cs :: SettingsWindow</div>
+    </article>
+    <article class="card">
+      <div class="card-header"><span class="card-title">Sticky-Modifier Self-Heal</span><span class="badge badge-trap">DO NOT TOUCH</span></div>
+      <div class="summary">Keep HealStaleModifiers and AltGr exclusion intact so Win+L/UAC never locks out typing.</div>
+      <div class="anchor"><b>Protected:</b> KeyboardHook.cs :: HealStaleModifiers, IsShortcutChordActive</div>
+    </article>
+    <article class="card">
+      <div class="card-header"><span class="card-title">Idle Loop Zero-Wakeup Invariant</span><span class="badge badge-trap">DO NOT TOUCH</span></div>
+      <div class="summary">Never sleep only when _rollingBuffer is empty; prune on wakeup instead.</div>
+      <div class="anchor"><b>Protected:</b> TypingEngine.cs :: ProcessTick, DrainPendingKeysLocked</div>
+    </article>
+    <article class="card">
+      <div class="card-header"><span class="card-title">Config Corrupt Backup Guard</span><span class="badge badge-trap">DO NOT TOUCH</span></div>
+      <div class="summary">Never overwrite config.json on IOException; always create a .corrupt.*.bak before resetting.</div>
+      <div class="anchor"><b>Protected:</b> SettingsService.cs :: Load, BackupCorruptConfig</div>
+    </article>
+  </div>
+</section>
+
+<footer>
+  Generated from <code>docs/PRODUCT.md</code>, <code>docs/ARCHITECTURE.md</code>, and <code>docs/DECISIONS_AND_TRAPS.md</code>. Open in any browser; works cleanly with or without network access.
+</footer>
+
+<script>
+  const tabs = document.querySelectorAll('.tab-btn');
+  const panels = document.querySelectorAll('.tab-panel');
+  tabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      tabs.forEach(b => { b.classList.remove('active'); b.setAttribute('aria-selected', 'false'); });
+      panels.forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      btn.setAttribute('aria-selected', 'true');
+      document.getElementById(btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  const themeBtn = document.getElementById('themeBtn');
+  const root = document.documentElement;
+  themeBtn.addEventListener('click', () => {
+    const light = root.getAttribute('data-theme') === 'light';
+    root.setAttribute('data-theme', light ? 'dark' : 'light');
+    themeBtn.textContent = light ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+  });
+
+  const search = document.getElementById('featureSearch');
+  const cards = Array.from(document.querySelectorAll('#featureGrid .card'));
+  const empty = document.getElementById('featureEmpty');
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    let visible = 0;
+    cards.forEach(card => {
+      const haystack = (card.dataset.search + ' ' + card.textContent).toLowerCase();
+      const match = !q || haystack.includes(q);
+      card.style.display = match ? '' : 'none';
+      if (match) visible++;
+    });
+    empty.style.display = visible ? 'none' : 'block';
+  });
+</script>
+</body>
+</html>

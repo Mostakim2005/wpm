@@ -76,7 +76,7 @@ namespace WPMOverlay.Services
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Failed to set startup registry key: {ex.Message}");
+                AppLogger.LogError("StartupManager.SetStartup", ex);
             }
         }
     }

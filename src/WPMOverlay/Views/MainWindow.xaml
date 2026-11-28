@@ -16,17 +16,30 @@
         MouseEnter="Window_MouseEnter"
         MouseLeave="Window_MouseLeave">
 
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/WPMOverlay;component/Styles/SharedStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
     <!-- Right Click Context Menu -->
     <Window.ContextMenu>
-        <ContextMenu x:Name="OverlayContextMenu" Background="{DynamicResource AppSurfaceBrush}" Foreground="{DynamicResource AppTextPrimaryBrush}" BorderBrush="{DynamicResource AppBorderBrush}">
-            <MenuItem Header="📊 History &amp; Analytics" Click="MenuHistory_Click" FontWeight="SemiBold"/>
-            <MenuItem Header="⚙️ Settings &amp; Theme" Click="MenuSettings_Click"/>
+        <ContextMenu x:Name="OverlayContextMenu"
+                     Opened="OverlayContextMenu_Opened"
+                     Closed="OverlayContextMenu_Closed">
+            <MenuItem Header="History &amp; Analytics" Click="MenuHistory_Click" FontWeight="SemiBold"/>
+            <MenuItem Header="Settings &amp; Theme" Click="MenuSettings_Click"/>
             <Separator/>
-            <MenuItem Header="🔄 Reset Session" Click="MenuReset_Click"/>
-            <MenuItem x:Name="MenuTopmost" Header="📌 Always on Top" IsCheckable="True" IsChecked="True" Click="MenuTopmost_Click"/>
-            <MenuItem Header="👁️ Hide Overlay (Background Active)" Click="MenuHide_Click"/>
+            <MenuItem x:Name="MenuMiniMode" Header="Mini Pill Mode" IsCheckable="True" Click="MenuMiniMode_Click"/>
+            <MenuItem x:Name="MenuClickThrough" Header="Click-Through Mode" InputGestureText="Ctrl+Alt+T" IsCheckable="True" Click="MenuClickThrough_Click"/>
+            <MenuItem x:Name="MenuPause" Header="Pause Tracking" InputGestureText="Ctrl+Alt+P" IsCheckable="True" Click="MenuPause_Click"/>
+            <MenuItem x:Name="MenuTopmost" Header="Always on Top" IsCheckable="True" IsChecked="True" Click="MenuTopmost_Click"/>
+            <MenuItem Header="Reset Session" Click="MenuReset_Click"/>
+            <MenuItem Header="Hide Overlay" InputGestureText="Ctrl+Alt+W" Click="MenuHide_Click"/>
             <Separator/>
-            <MenuItem Header="❌ Exit Application" Click="MenuExit_Click"/>
+            <MenuItem Header="Exit Application" Click="MenuExit_Click"/>
         </ContextMenu>
     </Window.ContextMenu>
 
@@ -36,7 +49,19 @@
             <ScaleTransform x:Name="HudScaleTransform" ScaleX="1.0" ScaleY="1.0"/>
         </Grid.LayoutTransform>
 
-        <!-- Main Card Border with Shadow -->
+        <!-- Cached static shadow layer (prevents software re-blur on 150ms metric updates) -->
+        <Border CornerRadius="10"
+                Background="{DynamicResource AppBackgroundBrush}"
+                IsHitTestVisible="False">
+            <Border.CacheMode>
+                <BitmapCache/>
+            </Border.CacheMode>
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="18" ShadowDepth="2" Direction="270" Color="#000000" Opacity="0.45"/>
+            </Border.Effect>
+        </Border>
+
+        <!-- Main Card Border -->
         <Border x:Name="CardBorder"
                 CornerRadius="10"
                 BorderThickness="1.5"
@@ -46,140 +71,149 @@
                 Cursor="Hand"
                 ToolTip="Drag to reposition. Right-click for options.">
 
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="18" ShadowDepth="2" Direction="270" Color="#000000" Opacity="0.45"/>
-            </Border.Effect>
-
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+                <!-- FULL TWO-COLUMN HUD -->
+                <Grid x:Name="FullHudContainer">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                <!-- Top Section: Two-Column Data Layout matching Sketch -->
-                <Grid Grid.Row="0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition x:Name="LeftColDef" Width="Auto" MinWidth="110"/>
-                        <ColumnDefinition x:Name="DividerColDef" Width="1"/>
-                        <ColumnDefinition x:Name="RightColDef" Width="Auto" MinWidth="100"/>
-                    </Grid.ColumnDefinitions>
+                    <!-- Top Section: Two-Column Data Layout -->
+                    <Grid Grid.Row="0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition x:Name="LeftColDef" Width="Auto" MinWidth="110"/>
+                            <ColumnDefinition x:Name="DividerColDef" Width="1"/>
+                            <ColumnDefinition x:Name="RightColDef" Width="Auto" MinWidth="100"/>
+                        </Grid.ColumnDefinitions>
 
-                    <!-- LEFT COLUMN: Rolling Windows (15s, 30s, 60s, 5m) -->
-                    <StackPanel x:Name="LeftMetricsColumn" Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
-                        <!-- 15s -->
-                        <Grid x:Name="Row15s" Margin="0,1,0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="15s:" x:Name="Label15s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="Value15s" Text="0" Foreground="{DynamicResource AppAccentBrush}" FontSize="14" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
-                                <TextBlock Text=" wpm" x:Name="Unit15s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.8"/>
-                            </StackPanel>
-                        </Grid>
+                        <!-- LEFT COLUMN: Rolling Windows (15s, 30s, 60s, 5m) -->
+                        <StackPanel x:Name="LeftMetricsColumn" Grid.Column="0" Margin="0,0,10,0" VerticalAlignment="Center">
+                            <!-- 15s -->
+                            <Grid x:Name="Row15s" Margin="0,1,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="15s:" x:Name="Label15s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="Value15s" Text="0" Foreground="{DynamicResource AppAccentBrush}" FontSize="14" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" wpm" x:Name="Unit15s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <!-- 30s -->
-                        <Grid x:Name="Row30s" Margin="0,1,0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="30s:" x:Name="Label30s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="Value30s" Text="0" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
-                                <TextBlock Text=" wpm" x:Name="Unit30s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.8"/>
-                            </StackPanel>
-                        </Grid>
+                            <!-- 30s -->
+                            <Grid x:Name="Row30s" Margin="0,1,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="30s:" x:Name="Label30s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="Value30s" Text="0" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" wpm" x:Name="Unit30s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <!-- 60s -->
-                        <Grid x:Name="Row60s" Margin="0,1,0,1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="60s:" x:Name="Label60s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="Value60s" Text="0" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
-                                <TextBlock Text=" wpm" x:Name="Unit60s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.8"/>
-                            </StackPanel>
-                        </Grid>
+                            <!-- 60s -->
+                            <Grid x:Name="Row60s" Margin="0,1,0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="60s:" x:Name="Label60s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="Value60s" Text="0" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" wpm" x:Name="Unit60s" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <!-- 5m Sustained Average -->
-                        <Grid x:Name="Row5m" Margin="0,1,0,1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="5m:" x:Name="Label5m" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="Value5m" Text="0" Foreground="{DynamicResource AppAccentBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
-                                <TextBlock Text=" wpm" x:Name="Unit5m" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.8"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
+                            <!-- 5m Sustained Average -->
+                            <Grid x:Name="Row5m" Margin="0,1,0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="5m:" x:Name="Label5m" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="Value5m" Text="0" Foreground="{DynamicResource AppAccentBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" wpm" x:Name="Unit5m" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
 
-                    <!-- DIVIDER LINE -->
-                    <Border Grid.Column="1" x:Name="VerticalDivider" Width="1" VerticalAlignment="Stretch" Margin="0,2,0,2" Background="{DynamicResource AppDividerBrush}"/>
+                        <!-- DIVIDER LINE -->
+                        <Border Grid.Column="1" x:Name="VerticalDivider" Width="1" VerticalAlignment="Stretch" Margin="0,2,0,2" Background="{DynamicResource AppDividerBrush}"/>
 
-                    <!-- RIGHT COLUMN: Records (Top, Avg, Last) -->
-                    <StackPanel x:Name="RightMetricsColumn" Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center">
-                        <!-- Top -->
-                        <Grid x:Name="RowTop" Margin="0,1,0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Top:" x:Name="LabelTop" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="ValueTop" Text="0" Foreground="{DynamicResource AppHighlightBrush}" FontSize="14" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
-                                <TextBlock Text=" wpm" x:Name="UnitTop" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.8"/>
-                            </StackPanel>
-                        </Grid>
+                        <!-- RIGHT COLUMN: Records (Top, Avg, Last) -->
+                        <StackPanel x:Name="RightMetricsColumn" Grid.Column="2" Margin="10,0,0,0" VerticalAlignment="Center">
+                            <!-- Top -->
+                            <Grid x:Name="RowTop" Margin="0,1,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Top:" x:Name="LabelTop" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="ValueTop" Text="0" Foreground="{DynamicResource AppHighlightBrush}" FontSize="14" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" wpm" x:Name="UnitTop" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <!-- Avg -->
-                        <Grid x:Name="RowAvg" Margin="0,1,0,2">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Avg:" x:Name="LabelAvg" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="ValueAvg" Text="0" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
-                                <TextBlock Text=" wpm" x:Name="UnitAvg" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.8"/>
-                            </StackPanel>
-                        </Grid>
+                            <!-- Avg -->
+                            <Grid x:Name="RowAvg" Margin="0,1,0,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Avg:" x:Name="LabelAvg" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="ValueAvg" Text="0" Foreground="{DynamicResource AppTextPrimaryBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" wpm" x:Name="UnitAvg" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
 
-                        <!-- Last -->
-                        <Grid x:Name="RowLast" Margin="0,1,0,1">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="34"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Last:" x:Name="LabelLast" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <TextBlock x:Name="ValueLast" Text="0" Foreground="{DynamicResource AppAccentBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
-                                <TextBlock Text=" wpm" x:Name="UnitLast" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center" Opacity="0.8"/>
-                            </StackPanel>
-                        </Grid>
-                    </StackPanel>
+                            <!-- Last -->
+                            <Grid x:Name="RowLast" Margin="0,1,0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="34"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Last:" x:Name="LabelLast" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <TextBlock x:Name="ValueLast" Text="0" Foreground="{DynamicResource AppAccentBrush}" FontSize="13" FontWeight="Bold" FontFamily="Consolas, Segoe UI" VerticalAlignment="Center"/>
+                                    <TextBlock Text=" wpm" x:Name="UnitLast" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="11" Margin="2,0,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Bottom Status Sub-bar: Status Pill + Accuracy info -->
+                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,4,0" Fill="{DynamicResource AppAccentBrush}"/>
+                            <TextBlock x:Name="StatusText" Text="Last" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AppAccentBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <TextBlock Grid.Column="2" x:Name="AccuracyText" Text="100% Acc" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="10" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                    </Grid>
                 </Grid>
 
-                <!-- Bottom Status Sub-bar: Status Pill + Accuracy info -->
-                <Grid Grid.Row="1" Margin="0,6,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,4,0" Fill="{DynamicResource AppAccentBrush}"/>
-                        <TextBlock x:Name="StatusText" Text="Last" FontSize="9.5" FontWeight="Medium" Foreground="{DynamicResource AppAccentBrush}" VerticalAlignment="Center"/>
-                    </StackPanel>
-
-                    <TextBlock Grid.Column="2" x:Name="AccuracyText" Text="100% Acc" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="9.5" VerticalAlignment="Center" HorizontalAlignment="Right" Opacity="0.85"/>
-                </Grid>
+                <!-- MINIMAL PILL HUD (LiveWPM-inspired ultra-compact mode) -->
+                <StackPanel x:Name="MiniPillContainer"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                    <Ellipse x:Name="MiniStatusDot" Width="7" Height="7" Margin="0,0,7,0" VerticalAlignment="Center" Fill="{DynamicResource AppAccentBrush}"/>
+                    <TextBlock x:Name="MiniValueWpm" Text="0" FontSize="20" FontWeight="Bold" FontFamily="Consolas, Segoe UI" Foreground="{DynamicResource AppAccentBrush}" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="MiniUnitWpm" Text=" WPM" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppTextSecondaryBrush}" Margin="2,3,0,0" VerticalAlignment="Center"/>
+                </StackPanel>
             </Grid>
         </Border>
     </Grid>

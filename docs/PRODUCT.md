@@ -9,154 +9,131 @@
   * Keystroke capture must add no noticeable typing latency.
   * All history stays on the local machine in SQLite.
   * Every metric must be honest: backspaces and accidental key mashing must not inflate speed.
-  * Every visual surface must remain readable in all nine themes, including light themes.
+  * Every visual surface, button, menu, and preset must satisfy WCAG AA (`4.5:1`) contrast across both light and dark modes.
 
 ## 2. Active Features (Do Not Break)
 
-### [FEATURE: System-Wide-Keystroke-Tracking] | Aliases: global hook, WH_KEYBOARD_LL, input capture, keyboard listener
-> **1-Line Summary:** Captures typing in every Windows application through a native low-level keyboard hook.
-* **User Intention (Non-Negotiable):** The overlay must work in browsers, editors, chat apps, and games without per-app integration.
-* **Visual / UI Behavior:** No visible input field is required; typing anywhere updates the floating HUD.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/KeyboardHook.cs` -> `KeyboardHook.Start`, `KeyboardHook.HookCallback`, `KeyboardHook.IsIgnoredModifier`
+### [FEATURE: System-Wide-Keystroke-Tracking] | Aliases: global hook, WH_KEYBOARD_LL, input capture, IME, sticky modifier
+> **1-Line Summary:** Captures typing in every Windows application through a native low-level keyboard hook with IME and UIPI recovery.
+* **User Intention:** Works across browsers, editors, chat apps, IMEs, and after `Win+L` or UAC focus transitions without getting stuck.
+* **Links:** `[SUBSYSTEM: Global-Keyboard-Hook]`, `[TRAP: Low-Level-Hook-Must-Never-Block]`, `[TRAP: Sticky-Modifier-UIPI-SelfHeal]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: KeyboardHook_IsIgnoredKey_FiltersSystemNavigationFunctionAndMediaKeys`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: KeyboardHook_StickyModifierSelfHeal_RecoversWhenKeyUpMissed`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: KeyboardHook_ImeProcessKey_DistinguishesScanCodes`
 
 ### [FEATURE: Rolling-WPM-Metrics] | Aliases: 15s, 30s, 60s, live speed, sliding window
-> **1-Line Summary:** Shows live typing speed over rolling 15-second, 30-second, and 60-second windows.
-* **User Intention (Non-Negotiable):** The number must react quickly to bursts while also showing a steadier medium-term pace.
-* **Visual / UI Behavior:** Appears in the left column of the HUD as `15s`, `30s`, and `60s` rows.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.OnCalcTimerElapsed`, `TypingEngine.CalculateWindowWpm`
-  * `src/WPMOverlay/Views/MainWindow.xaml` -> `Row15s`, `Row30s`, `Row60s`
+> **1-Line Summary:** Shows live typing speed over rolling 15-second, 30-second, and 60-second windows with zero idle wakeups.
+* **User Intention:** Reacts quickly to bursts while showing steadier medium-term pace and sleeping immediately when idle.
+* **Links:** `[SUBSYSTEM: Typing-Engine-And-Windows]`, `[TRAP: Idle-Loop-Zero-Wakeup-Invariant]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: TypingEngine_NetWpmAndAccuracy_DeductsBackspacesCorrectly`
 
 ### [FEATURE: Five-Minute-Sustained-WPM] | Aliases: 5m, sustained typing, burst stitching
 > **1-Line Summary:** Measures a five-minute sustained pace by stitching active typing bursts together and ignoring reading pauses.
-* **User Intention (Non-Negotiable):** A coffee break or a pause to think must not destroy an otherwise strong five-minute result.
-* **Visual / UI Behavior:** Appears as the `5m` row in the left column and can be hidden independently.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.CalculateSustained5mWpm`
-  * `src/WPMOverlay/Views/MainWindow.xaml` -> `Row5m`
+* **User Intention:** Short pauses to think or read must not destroy a sustained five-minute speed reading.
+* **Links:** `[SUBSYSTEM: Typing-Engine-And-Windows]`, `[DECISION: Burst-Stitched-Five-Minute-WPM]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: TypingEngine_Sustained5mBurstStitching_IgnoresLongPauses`
 
 ### [FEATURE: Net-WPM-Accuracy-Penalty] | Aliases: backspace penalty, error correction, accuracy, net speed
 > **1-Line Summary:** Deducts erased characters and wasted correction keystrokes so only correct typing counts toward speed.
-* **User Intention (Non-Negotiable):** Typing garbage quickly must never look faster than typing carefully.
-* **Visual / UI Behavior:** The HUD shows a live accuracy percentage; the Settings dialog exposes a `0.5x` to `2.0x` penalty slider with an explanation tooltip.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.CalculateWindowWpm`, `TypingEngine.EndSession`
-  * `src/WPMOverlay/Models/AppSettings.cs` -> `AppSettings.ErrorPenaltyMultiplier`
-  * `src/WPMOverlay/Views/SettingsWindow.xaml` -> `SliderPenalty`
+* **User Intention:** Typing garbage quickly must never outscore careful typing (`0.5x` to `2.0x` configurable penalty).
+* **Links:** `[SUBSYSTEM: Typing-Engine-And-Windows]`, `[DECISION: Net-WPM-With-Error-Penalty]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: TypingEngine_NetWpmAndAccuracy_DeductsBackspacesCorrectly`
 
-### [FEATURE: Smart-Keystroke-Anti-Spam-Filter] | Aliases: key hold, autorepeat, key mash, chatter, oscillation, palm smash
-> **1-Line Summary:** Rejects hardware chatter, held keys, unbroken mashing, and two-key oscillation before they reach the metrics.
-* **User Intention (Non-Negotiable):** Accidental key holds and keyboard-smash tests must not create fake record scores.
-* **Visual / UI Behavior:** Invisible to the user; rejected keystrokes simply do not count.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.IsValidTypingKeystroke`
+### [FEATURE: Smart-Keystroke-Anti-Spam-Filter] | Aliases: key hold, autorepeat, key mash, chatter, oscillation
+> **1-Line Summary:** Rejects hardware chatter, held keys, unbroken mashing, and two-key oscillation before they reach metrics.
+* **User Intention:** Accidental key holds and keyboard-smash tests must never create fake record scores.
+* **Links:** `[SUBSYSTEM: Smart-Anti-Spam-Filter]`, `[TRAP: Anti-Spam-Filter-Thresholds]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: SmartFiltering_ConsecutiveSameKey_DropsThirdAndLaterRepeats`, `tests/WPMOverlay.Tests/TypingEngineTests.cs :: SmartFiltering_ChatterUnder30ms_IsDropped`, `tests/WPMOverlay.Tests/TypingEngineTests.cs :: SmartFiltering_LongUnspacedMash_DropsAfter25CharsUntilBoundary`, `tests/WPMOverlay.Tests/TypingEngineTests.cs :: SmartFiltering_OscillationSpam_IsDropped`
 
 ### [FEATURE: Compact-Two-Column-HUD] | Aliases: overlay card, floating HUD, card layout
-> **1-Line Summary:** A small two-column card shows live windows on the left and personal records on the right.
-* **User Intention (Non-Negotiable):** It must remain glanceable and compact enough to sit in a screen corner without covering work.
-* **Visual / UI Behavior:** Left column: `15s`, `30s`, `60s`, `5m`. Right column: `Top`, `Avg`, `Last`. A status pill and accuracy sit in the footer.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/MainWindow.xaml` -> `CardBorder`, `Row15s`, `RowTop`, `StatusDot`, `AccuracyText`
-  * `src/WPMOverlay/Views/MainWindow.xaml.cs` -> `MainWindow.UpdateVisuals`
+> **1-Line Summary:** A small two-column card shows live windows on the left, personal records on the right, and status/accuracy in the footer.
+* **User Intention:** Remains glanceable in a screen corner and collapses empty columns dynamically when rows are hidden.
+* **Links:** `[SUBSYSTEM: Overlay-HUD-And-Tray]`
+* **Verified By:** `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: MainWindow_Instantiation_SucceedsStandaloneWithoutTouchingAppData`
 
-### [FEATURE: Idle-Retention] | Aliases: last session, no flat zero, idle metrics
-> **1-Line Summary:** When typing stops, the HUD keeps showing the last session's speed and peaks instead of dropping to zero.
-* **User Intention (Non-Negotiable):** The user must still be able to read the result of the burst they just finished.
-* **Visual / UI Behavior:** Status changes from green `Live` to blue `Last`; values remain readable.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/TypingEngine.cs` -> `TypingEngine.EndSession`, `LastFinishedAvgWpm`
-  * `src/WPMOverlay/Views/MainWindow.xaml.cs` -> `MainWindow.UpdateVisuals`
+### [FEATURE: Mini-Pill-And-Smooth-Counter] | Aliases: mini mode, pill, lerp, smooth counter, suffix toggle
+> **1-Line Summary:** Optional Mini Pill layout displays one live speed readout with smooth interpolation and toggleable `"WPM"` suffix.
+* **User Intention:** Offers LiveWPM-style minimal distraction and fluid number transitions without dropping full-HUD features.
+* **Links:** `[SUBSYSTEM: Overlay-HUD-And-Tray]`
+* **Verified By:** `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: MainWindow_Instantiation_SucceedsStandaloneWithoutTouchingAppData`
+
+### [FEATURE: Click-Through-And-Global-Hotkeys] | Aliases: click through, WS_EX_TRANSPARENT, pause, hotkey, Ctrl+Alt+W, Ctrl+Alt+P, Ctrl+Alt+T
+> **1-Line Summary:** Lets mouse clicks pass through the visible HUD and exposes global hotkeys to hide, pause tracking, or toggle click-through.
+* **User Intention:** Keep the overlay over editors or games without blocking clicks, and pause tracking cleanly via `Ctrl+Alt+P`.
+* **Links:** `[SUBSYSTEM: Global-Keyboard-Hook]`, `[SUBSYSTEM: Overlay-HUD-And-Tray]`, `[TRAP: Sticky-Modifier-UIPI-SelfHeal]`
+* **Verified By:** `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: KeyboardHook_AltGrAndGlobalHotkeys_BehaveCorrectly`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: TypingEngine_LastFinishedAccuracy_SyncedOnStartupAndPauseWorks`
+
+### [FEATURE: Idle-Retention] | Aliases: last session, no flat zero, idle metrics, accuracy retention
+> **1-Line Summary:** When typing stops, the HUD keeps showing the last session's speed, peaks, and accuracy instead of dropping to zero.
+* **User Intention:** The user can read their finished burst metrics across idle states and restarts.
+* **Links:** `[SUBSYSTEM: Typing-Engine-And-Windows]`, `[SUBSYSTEM: Overlay-HUD-And-Tray]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: TypingEngine_RefreshStatsSummary_ClearsLastFinishedAfterHistoryCleared`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: TypingEngine_LastFinishedAccuracy_SyncedOnStartupAndPauseWorks`
 
 ### [FEATURE: Auto-Hide-And-Pop-In] | Aliases: fade, timeout, grace period, auto show
-> **1-Line Summary:** The HUD fades in as soon as typing starts and fades out after the configured idle delay.
-* **User Intention (Non-Negotiable):** Moving the mouse away or closing Settings must wait the full configured delay, not hide immediately.
-* **Visual / UI Behavior:** Settings exposes a whole-second slider from 1 to 15 seconds (default 4 seconds).
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/MainWindow.xaml.cs` -> `MainWindow.StartFadeIn`, `MainWindow.StartFadeOut`, `MainWindow.TriggerAutoHideGracePeriod`, `_autoHideGraceTimer`
-  * `src/WPMOverlay/Models/AppSettings.cs` -> `AppSettings.AutoHideDelaySeconds`, `AppSettings.AutoHideEnabled`
+> **1-Line Summary:** Fades in on typing start and fades out after the exact configured 1–15s idle delay, including on app launch.
+* **User Intention:** Short `1–4s` delays work accurately, open context menus pause hiding, and Settings/mouse-leave route through the grace timer.
+* **Links:** `[SUBSYSTEM: Overlay-HUD-And-Tray]`, `[TRAP: Auto-Hide-Grace-Timer]`
+* **Verified By:** `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: MainWindow_Instantiation_SucceedsStandaloneWithoutTouchingAppData`
 
-### [FEATURE: Drag-Position-And-Always-On-Top] | Aliases: move overlay, topmost, placement, pin
-> **1-Line Summary:** The HUD can be dragged anywhere, remembers its position, and can stay above other windows.
-* **User Intention (Non-Negotiable):** Position must survive restarts, and the overlay must never get lost behind other windows when pinned.
-* **Visual / UI Behavior:** Left-drag moves the card; right-click opens the context menu with `Always on Top` and `Reset Session`.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/MainWindow.xaml.cs` -> `MainWindow.Window_MouseLeftButtonDown`, `MainWindow.RestorePosition`, `MainWindow.SavePosition`, `MainWindow.MenuTopmost_Click`
-  * `src/WPMOverlay/Models/AppSettings.cs` -> `AppSettings.PositionX`, `AppSettings.PositionY`, `AppSettings.AlwaysOnTop`
+### [FEATURE: Drag-Position-And-Always-On-Top] | Aliases: move overlay, topmost, placement, pin, PerMonitorV2
+> **1-Line Summary:** Left-drag repositions the HUD across multi-DPI monitors, saves placement, and pins above other windows.
+* **User Intention:** Placement survives restarts, clamps cleanly inside virtual screen bounds, and scales sharply under `PerMonitorV2`.
+* **Links:** `[SUBSYSTEM: Overlay-HUD-And-Tray]`, `[SUBSYSTEM: Settings-And-Startup]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: AppSettings_Sanitize_ClampsOutOfRangeValuesAndFixesInvalidHex`
 
-### [FEATURE: SQLite-History-Persistence] | Aliases: database, sessions table, typing_history.db
-> **1-Line Summary:** Saves completed typing sessions locally so records and averages survive restarts.
-* **User Intention (Non-Negotiable):** History must be private, offline, and durable without a server or account.
-* **Visual / UI Behavior:** No direct UI; feeds the `Top`, `Avg`, `Last` values and the History dashboard.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/DatabaseService.cs` -> `DatabaseService.InitializeDatabase`, `DatabaseService.SaveSession`, `DatabaseService.GetStatsSummary`, `DatabaseService.GetRecentSessions`
+### [FEATURE: SQLite-History-Persistence] | Aliases: database, sessions table, typing_history.db, backup
+> **1-Line Summary:** Saves completed typing sessions locally in SQLite WAL storage with snapshot reads and one-click `.db` backups.
+* **User Intention:** History stays private, offline, crash-safe, and easy to back up into a single clean database file.
+* **Links:** `[SUBSYSTEM: SQLite-Persistence]`, `[DECISION: Local-First-SQLite-Persistence]`, `[TRAP: SQLite-WAL-Sidecar-Files]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: DatabaseService_SaveAndQuerySummary_WorksCorrectly`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: DatabaseService_BackupAndFilteredQuery_WorkCorrectly`
 
-### [FEATURE: History-Analytics-Dashboard] | Aliases: KPI cards, DataGrid, analytics, session list
-> **1-Line Summary:** A dedicated window shows five summary cards and a sortable table of recent sessions.
-* **User Intention (Non-Negotiable):** The user can inspect and understand their typing history without reading raw database rows.
-* **Visual / UI Behavior:** Cards show All-Time Top, Today's Top, Lifetime Average, Total Words, and Total Sessions; the grid lists the 250 most recent sessions.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/HistoryWindow.xaml` -> `GridSessions`, `TxtAllTimeTop`, `TxtTodayTop`, `TxtLifetimeAvg`
-  * `src/WPMOverlay/Views/HistoryWindow.xaml.cs` -> `HistoryWindow.LoadData`
+### [FEATURE: History-Analytics-Dashboard] | Aliases: KPI cards, DataGrid, analytics, filters, search, empty state
+> **1-Line Summary:** Shows five summary cards, date-range and min-WPM filters, text search, pagination, empty states, and a sortable table.
+* **User Intention:** Inspect, filter, paginate, and manage recorded typing history without reading raw database rows.
+* **Links:** `[SUBSYSTEM: SQLite-Persistence]`
+* **Verified By:** `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: HistoryWindow_Instantiation_SucceedsStandalone`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: DatabaseService_BackupAndFilteredQuery_WorkCorrectly`
 
 ### [FEATURE: CSV-History-Export] | Aliases: export csv, backup, spreadsheet
-> **1-Line Summary:** Exports up to 10,000 recent sessions to a CSV file for spreadsheets or archiving.
-* **User Intention (Non-Negotiable):** The user owns their data and can take it elsewhere.
-* **Visual / UI Behavior:** `Export CSV` button in the History window opens a save dialog.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/DatabaseService.cs` -> `DatabaseService.ExportToCsv`
-  * `src/WPMOverlay/Views/HistoryWindow.xaml.cs` -> `HistoryWindow.ExportCsv_Click`
+> **1-Line Summary:** Exports up to 10,000 recent sessions to a locale-invariant UTF-8 CSV file.
+* **User Intention:** Users own their data and can analyze it in spreadsheets regardless of OS decimal locale.
+* **Links:** `[SUBSYSTEM: SQLite-Persistence]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: DatabaseService_ExportToCsv_IsLocaleInvariantUnderCommaDecimalCulture`
 
-### [FEATURE: Selective-History-Deletion] | Aliases: delete sessions, clear all, purge, remove entry
-> **1-Line Summary:** Deletes one or many selected sessions, or clears all history, with confirmation and instant metric recalculation.
-* **User Intention (Non-Negotiable):** Accidental key-mash sessions must be removable so they stop polluting records.
-* **Visual / UI Behavior:** Delete button, context menu, and Delete key all work on the selected rows; `Clear All History` wipes everything after a warning.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/HistoryWindow.xaml.cs` -> `HistoryWindow.DeleteSelected_Click`, `HistoryWindow.GridSessions_PreviewKeyDown`, `HistoryWindow.ClearHistory_Click`
-  * `src/WPMOverlay/Services/DatabaseService.cs` -> `DatabaseService.DeleteSession`, `DatabaseService.DeleteSessions`, `DatabaseService.ClearHistory`
+### [FEATURE: Selective-History-Deletion] | Aliases: delete sessions, clear all, purge, vacuum
+> **1-Line Summary:** Deletes selected sessions or clears all history (checkpointing and vacuuming WAL), recalculating metrics immediately.
+* **User Intention:** Accidental spam sessions can be removed cleanly with confirmation and instant metric sync.
+* **Links:** `[SUBSYSTEM: SQLite-Persistence]`, `[TRAP: SQLite-WAL-Sidecar-Files]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: DatabaseService_DeleteSession_RemovesRecordAndRecalculatesStats`
 
-### [FEATURE: Adaptive-Theme-Presets] | Aliases: themes, colors, dark mode, light mode, custom hex
-> **1-Line Summary:** Nine color presets plus automatic light/dark contrast tokens keep every window readable.
-* **User Intention (Non-Negotiable):** No white-on-white dropdowns, invisible labels, or theme-specific hardcoded colors.
-* **Visual / UI Behavior:** Settings offers CyberDark, LightBlue, Glassmorphism, Obsidian, Material3Cyan, CyberpunkNeon, EmeraldTerminal, MidnightBlue, and OLEDMinimal, with a live preview swatch.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Models/AppSettings.cs` -> `AppSettings.ApplyThemePreset`
-  * `src/WPMOverlay/Services/ThemeManager.cs` -> `ThemeManager.ApplyTheme`
-  * `src/WPMOverlay/Views/SettingsWindow.xaml` -> `CmbPreset`, `PreviewBorder`
+### [FEATURE: Adaptive-Theme-Presets] | Aliases: themes, colors, dark mode, light mode, custom hex, WCAG AA
+> **1-Line Summary:** Nine WCAG AA contrast-verified presets plus custom hex color pickers and shared tokenized controls keep every surface readable.
+* **User Intention:** Zero white-on-white popups, Aero2 hover contrast leaks, or failing `4.5:1` contrast in any preset.
+* **Links:** `[SUBSYSTEM: Theme-Token-Engine]`, `[DECISION: Dynamic-Resource-Theme-Tokens]`, `[DECISION: Shared-Styles-Pack-Uri-Merging]`, `[TRAP: ComboBox-Popup-Tokenization]`, `[TRAP: WCAG-Contrast-Solver-And-Tokenized-Controls]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: AppSettings_ThemePresets_ProduceValidHexTokensForAllNinePresets`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: ThemeManager_AllNinePresets_MeetWcagAaContrast`
 
-### [FEATURE: Live-Settings-Preview-And-Metric-Toggles] | Aliases: apply now, visible chips, opacity, scale
-> **1-Line Summary:** Settings changes can be previewed on the real overlay before saving, and each metric row can be hidden.
-* **User Intention (Non-Negotiable):** The user can tune appearance without restarting the app or guessing.
-* **Visual / UI Behavior:** `Apply Now` previews live; opacity, scale, theme, penalty, and seven metric toggles are adjustable.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/SettingsWindow.xaml.cs` -> `SettingsWindow.Apply_Click`, `SettingsWindow.CommitToSettings`
-  * `src/WPMOverlay/Views/MainWindow.xaml.cs` -> `MainWindow.ApplySettings`
-  * `src/WPMOverlay/Views/SettingsWindow.xaml` -> `Chk15s`, `Chk30s`, `Chk60s`, `Chk5m`, `SliderOpacity`, `SliderScale`
+### [FEATURE: Live-Settings-Preview-And-Metric-Toggles] | Aliases: apply now, visible chips, opacity, scale, corrupt config backup
+> **1-Line Summary:** Previews theme, layout, and custom hex edits live before saving and backs up corrupt `config.json` files safely.
+* **User Intention:** Tune every visual option safely without losing custom configs on transient file locks or parse errors.
+* **Links:** `[SUBSYSTEM: Settings-And-Startup]`, `[TRAP: SettingsWindow-Initialization-Order]`, `[TRAP: Config-Corrupt-Backup-Before-Reset]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: SettingsWindow_Instantiation_DoesNotThrowNullReferenceException`, `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: SettingsService_CorruptJsonCreatesBackup_AndLockedFileIsNotOverwritten`
 
-### [FEATURE: System-Tray-Control] | Aliases: tray icon, notify icon, context menu
-> **1-Line Summary:** A tray icon keeps the app reachable when the overlay is hidden and shows Top/Last speed in its tooltip.
-* **User Intention (Non-Negotiable):** Closing the overlay must not kill the background tracker; the tray is the control center.
-* **Visual / UI Behavior:** Tray menu offers Show/Hide, History, Settings, and Exit; double-click toggles visibility.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Views/MainWindow.xaml.cs` -> `MainWindow.SetupTrayIcon`, `MainWindow.ToggleOverlayVisibility`
+### [FEATURE: System-Tray-Control] | Aliases: tray icon, notify icon, context menu, single instance
+> **1-Line Summary:** A tray icon controls visibility, Mini Pill, Click-Through, Pause, History, Settings, and Exit, and second launches wake the HUD.
+* **User Intention:** Hiding the overlay keeps tracking active, and double-clicking the exe again surfaces the running overlay.
+* **Links:** `[SUBSYSTEM: Overlay-HUD-And-Tray]`, `[DECISION: WPF-HUD-With-WinForms-Tray]`
+* **Verified By:** `tests/WPMOverlay.Tests/AuditRegressionTests.cs :: MainWindow_Instantiation_SucceedsStandaloneWithoutTouchingAppData`
 
 ### [FEATURE: Windows-Boot-Startup] | Aliases: auto start, registry run key, launch on login
-> **1-Line Summary:** Optionally starts WPM Overlay automatically when the user signs in to Windows.
-* **User Intention (Non-Negotiable):** Turning the option off must remove the startup entry cleanly.
-* **Visual / UI Behavior:** `Start automatically with Windows` checkbox in Settings.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/Services/StartupManager.cs` -> `StartupManager.SetStartup`, `StartupManager.IsStartupEnabled`
-  * `src/WPMOverlay/Views/SettingsWindow.xaml.cs` -> `SettingsWindow.Apply_Click`, `SettingsWindow.SaveClose_Click`
+> **1-Line Summary:** Optionally starts WPM Overlay automatically when signing in to Windows via a quoted HKCU Run entry.
+* **User Intention:** Syncs moved executable paths cleanly on launch and removes the entry when disabled.
+* **Links:** `[SUBSYSTEM: Settings-And-Startup]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: SettingsWindow_Instantiation_DoesNotThrowNullReferenceException`
 
-### [FEATURE: Portable-Single-File-Executable] | Aliases: exe, no install, release, portable
-> **1-Line Summary:** Ships as one self-contained Windows executable with no installer and no runtime download.
-* **User Intention (Non-Negotiable):** A user can download one file, double-click it, and start typing immediately.
-* **Visual / UI Behavior:** The executable appears in GitHub Releases and runs from any folder.
-* **Code Anchors (Grep Targets):**
-  * `src/WPMOverlay/WPMOverlay.csproj` -> `TargetFramework`, `UseWPF`, `ApplicationIcon`
-  * `.github/workflows/release.yml` -> `publish-portable`
+### [FEATURE: Portable-Single-File-Executable] | Aliases: exe, no install, release, portable, framework-dependent
+> **1-Line Summary:** Ships both a self-contained portable `.exe` and a lightweight framework-dependent `.exe` via tag-triggered releases.
+* **User Intention:** Download one file with zero installer (or grab the tiny framework-dependent exe when .NET 8 is present).
+* **Links:** `[DECISION: Source-Only-Repo-With-Tag-Releases]`, `[DECISION: Framework-Dependent-And-Portable-Releases]`
+* **Verified By:** `tests/WPMOverlay.Tests/TypingEngineTests.cs :: TypingEngine_NetWpmAndAccuracy_DeductsBackspacesCorrectly`
 
 ## 3. Planned Features & App-Merge Wishlist
 
-> **1-Line Summary:** No additional features have been approved yet; record new intentions here before building them.
-* **Current Wishlist:** Empty. Add a `### [WISHLIST: ...]` block only when the user explicitly asks for a new capability.
+> **1-Line Summary:** No unimplemented wishlist items pending; add new `### [WISHLIST: ...]` blocks here before future work.
+* **Current Wishlist:** Empty.

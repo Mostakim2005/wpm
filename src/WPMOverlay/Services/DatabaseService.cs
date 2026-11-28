@@ -10,16 +10,21 @@ namespace WPMOverlay.Services
 {
     public class DatabaseService
     {
+        private const int CurrentDbSchemaVersion = 1;
+        private static readonly UTF8Encoding Utf8NoBom = new(false);
+
         private readonly string _connectionString;
         private static readonly string DbFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "WPMOverlay");
         private static readonly string DbFilePath = Path.Combine(DbFolder, "typing_history.db");
 
+        public string DatabasePath { get; }
+
         public DatabaseService(string? databasePath = null)
         {
-            string path = databasePath ?? DbFilePath;
-            string? folder = Path.GetDirectoryName(path);
+            DatabasePath = databasePath ?? DbFilePath;
+            string? folder = Path.GetDirectoryName(DatabasePath);
             if (!string.IsNullOrEmpty(folder) && !Directory.Exists(folder))
             {
                 Directory.CreateDirectory(folder);
@@ -27,7 +32,7 @@ namespace WPMOverlay.Services
 
             _connectionString = new SqliteConnectionStringBuilder
             {
-                DataSource = path,
+                DataSource = DatabasePath,
                 Mode = SqliteOpenMode.ReadWriteCreate,
                 DefaultTimeout = 5
             }.ToString();
@@ -55,7 +60,7 @@ namespace WPMOverlay.Services
                 walCmd.ExecuteNonQuery();
             }
 
-            string createTablesSql = @"
+            string createTablesSql = $@"
                 CREATE TABLE IF NOT EXISTS sessions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     started_at TEXT NOT NULL,
@@ -72,6 +77,7 @@ namespace WPMOverlay.Services
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started_at);
+                PRAGMA user_version = {CurrentDbSchemaVersion};
             ";
 
             using var command = new SqliteCommand(createTablesSql, connection);
@@ -118,7 +124,7 @@ namespace WPMOverlay.Services
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error saving session: {ex.Message}");
+                AppLogger.LogError("DatabaseService.SaveSession", ex);
             }
         }
 
@@ -129,8 +135,8 @@ namespace WPMOverlay.Services
             try
             {
                 using var connection = OpenConnection();
+                using var tx = connection.BeginTransaction();
 
-                // 1. All-time peak & averages & total words
                 string sqlSummary = @"
                     SELECT
                         COALESCE(MAX(MAX(peak_15s_wpm, peak_30s_wpm, peak_60s_wpm, avg_wpm)), 0) AS top_wpm,
@@ -140,7 +146,7 @@ namespace WPMOverlay.Services
                     FROM sessions;
                 ";
 
-                using (var cmd = new SqliteCommand(sqlSummary, connection))
+                using (var cmd = new SqliteCommand(sqlSummary, connection, tx))
                 using (var reader = cmd.ExecuteReader())
                 {
                     if (reader.Read())
@@ -152,7 +158,6 @@ namespace WPMOverlay.Services
                     }
                 }
 
-                // 2. Today's Top (anchored to user's local midnight converted to UTC ISO-8601)
                 string todayStartIso = DateTime.Today.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
                 string sqlToday = @"
                     SELECT COALESCE(MAX(MAX(peak_15s_wpm, peak_30s_wpm, peak_60s_wpm, avg_wpm)), 0)
@@ -160,7 +165,7 @@ namespace WPMOverlay.Services
                     WHERE started_at >= @today_start;
                 ";
 
-                using (var cmdToday = new SqliteCommand(sqlToday, connection))
+                using (var cmdToday = new SqliteCommand(sqlToday, connection, tx))
                 {
                     cmdToday.Parameters.AddWithValue("@today_start", todayStartIso);
                     var val = cmdToday.ExecuteScalar();
@@ -170,15 +175,14 @@ namespace WPMOverlay.Services
                     }
                 }
 
-                // 3. Last Session
                 string sqlLast = @"
-                    SELECT avg_wpm, peak_15s_wpm, peak_30s_wpm, peak_60s_wpm
+                    SELECT avg_wpm, peak_15s_wpm, peak_30s_wpm, peak_60s_wpm, accuracy_percent
                     FROM sessions
                     ORDER BY id DESC
                     LIMIT 1;
                 ";
 
-                using (var cmdLast = new SqliteCommand(sqlLast, connection))
+                using (var cmdLast = new SqliteCommand(sqlLast, connection, tx))
                 using (var reader = cmdLast.ExecuteReader())
                 {
                     if (reader.Read())
@@ -187,18 +191,22 @@ namespace WPMOverlay.Services
                         summary.LastSession15sWpm = reader.GetDouble(1);
                         summary.LastSession30sWpm = reader.GetDouble(2);
                         summary.LastSession60sWpm = reader.GetDouble(3);
+                        summary.LastSessionAccuracy = reader.GetDouble(4);
                     }
                 }
+
+                tx.Commit();
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error querying stats summary: {ex.Message}");
+                AppLogger.LogError("DatabaseService.GetStatsSummary", ex);
+                throw;
             }
 
             return summary;
         }
 
-        public List<TypingSession> GetRecentSessions(int limit = 100)
+        public List<TypingSession> GetRecentSessions(int limit = 100, int offset = 0, DateTime? startedAfterUtc = null, double? minAvgWpm = null)
         {
             var sessions = new List<TypingSession>();
 
@@ -206,22 +214,43 @@ namespace WPMOverlay.Services
             {
                 using var connection = OpenConnection();
 
-                string query = @"
+                var clauses = new List<string>();
+                if (startedAfterUtc.HasValue)
+                {
+                    clauses.Add("started_at >= @started_after");
+                }
+                if (minAvgWpm.HasValue && minAvgWpm.Value > 0)
+                {
+                    clauses.Add("avg_wpm >= @min_avg_wpm");
+                }
+
+                string whereSql = clauses.Count > 0 ? $"WHERE {string.Join(" AND ", clauses)}" : "";
+                string query = $@"
                     SELECT id, started_at, ended_at, duration_seconds,
                            gross_keystrokes, backspaces, net_words, avg_wpm,
                            peak_15s_wpm, peak_30s_wpm, peak_60s_wpm, accuracy_percent
                     FROM sessions
+                    {whereSql}
                     ORDER BY id DESC
-                    LIMIT @limit;
+                    LIMIT @limit OFFSET @offset;
                 ";
 
                 using var cmd = new SqliteCommand(query, connection);
-                cmd.Parameters.AddWithValue("@limit", limit);
+                cmd.Parameters.AddWithValue("@limit", Math.Max(1, limit));
+                cmd.Parameters.AddWithValue("@offset", Math.Max(0, offset));
+                if (startedAfterUtc.HasValue)
+                {
+                    cmd.Parameters.AddWithValue("@started_after", startedAfterUtc.Value.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
+                }
+                if (minAvgWpm.HasValue && minAvgWpm.Value > 0)
+                {
+                    cmd.Parameters.AddWithValue("@min_avg_wpm", minAvgWpm.Value);
+                }
 
                 using var reader = cmd.ExecuteReader();
                 while (reader.Read())
                 {
-                    var s = new TypingSession
+                    sessions.Add(new TypingSession
                     {
                         Id = reader.GetInt64(0),
                         StartedAt = DateTime.Parse(reader.GetString(1), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind),
@@ -235,13 +264,13 @@ namespace WPMOverlay.Services
                         Peak30sWpm = reader.GetDouble(9),
                         Peak60sWpm = reader.GetDouble(10),
                         AccuracyPercent = reader.GetDouble(11)
-                    };
-                    sessions.Add(s);
+                    });
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error retrieving sessions: {ex.Message}");
+                AppLogger.LogError("DatabaseService.GetRecentSessions", ex);
+                throw;
             }
 
             return sessions;
@@ -255,13 +284,12 @@ namespace WPMOverlay.Services
 
                 using var cmd = new SqliteCommand("DELETE FROM sessions WHERE id = @id;", connection);
                 cmd.Parameters.AddWithValue("@id", id);
-                int rows = cmd.ExecuteNonQuery();
-                return rows > 0;
+                return cmd.ExecuteNonQuery() > 0;
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error deleting session {id}: {ex.Message}");
-                return false;
+                AppLogger.LogError("DatabaseService.DeleteSession", ex);
+                throw;
             }
         }
 
@@ -287,8 +315,8 @@ namespace WPMOverlay.Services
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error batch deleting sessions: {ex.Message}");
-                return 0;
+                AppLogger.LogError("DatabaseService.DeleteSessions", ex);
+                throw;
             }
         }
 
@@ -298,19 +326,49 @@ namespace WPMOverlay.Services
             {
                 using var connection = OpenConnection();
 
-                using var cmd = new SqliteCommand("DELETE FROM sessions;", connection);
-                cmd.ExecuteNonQuery();
+                using (var cmd = new SqliteCommand("DELETE FROM sessions;", connection))
+                {
+                    cmd.ExecuteNonQuery();
+                }
+                using (var maintenanceCmd = new SqliteCommand("PRAGMA wal_checkpoint(TRUNCATE); VACUUM;", connection))
+                {
+                    maintenanceCmd.ExecuteNonQuery();
+                }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error clearing history: {ex.Message}");
+                AppLogger.LogError("DatabaseService.ClearHistory", ex);
+                throw;
+            }
+        }
+
+        public void BackupDatabase(string destinationPath)
+        {
+            try
+            {
+                using var source = OpenConnection();
+                string destConnStr = new SqliteConnectionStringBuilder
+                {
+                    DataSource = destinationPath,
+                    Mode = SqliteOpenMode.ReadWriteCreate,
+                    Pooling = false
+                }.ToString();
+
+                using var dest = new SqliteConnection(destConnStr);
+                dest.Open();
+                source.BackupDatabase(dest);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("DatabaseService.BackupDatabase", ex);
+                throw;
             }
         }
 
         public void ExportToCsv(string filePath)
         {
             var sessions = GetRecentSessions(10000);
-            using var writer = new StreamWriter(filePath, false, Encoding.UTF8);
+            using var writer = new StreamWriter(filePath, false, Utf8NoBom);
             writer.WriteLine("Id,Date,DurationSeconds,GrossKeys,Backspaces,AccuracyPercent,NetWords,AvgWpm,Peak15sWpm,Peak30sWpm,Peak60sWpm");
 
             foreach (var s in sessions)

@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -13,9 +12,11 @@ namespace WPMOverlay
     public partial class App : WpfApplication
     {
         private const string SingleInstanceMutexName = @"Local\WPMOverlay_SingleInstance_Mutex";
-        private const long MaxLogBytes = 512 * 1024; // 512 KB cap
+        private const string ShowSignalEventName = @"Local\WPMOverlay_ShowSignal";
 
         private Mutex? _singleInstanceMutex;
+        private EventWaitHandle? _showSignalEvent;
+        private RegisteredWaitHandle? _showSignalWaitHandle;
         private bool _ownsMutex;
 
         protected override void OnStartup(StartupEventArgs e)
@@ -25,6 +26,15 @@ namespace WPMOverlay
             _singleInstanceMutex = new Mutex(true, SingleInstanceMutexName, out _ownsMutex);
             if (!_ownsMutex)
             {
+                try
+                {
+                    using var existingSignal = EventWaitHandle.OpenExisting(ShowSignalEventName);
+                    existingSignal.Set();
+                }
+                catch
+                {
+                }
+
                 _singleInstanceMutex.Dispose();
                 _singleInstanceMutex = null;
                 Shutdown(0);
@@ -32,6 +42,26 @@ namespace WPMOverlay
             }
 
             RegisterGlobalExceptionHandlers();
+
+            _showSignalEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowSignalEventName);
+            _showSignalWaitHandle = ThreadPool.RegisterWaitForSingleObject(
+                _showSignalEvent,
+                static (state, _) =>
+                {
+                    if (state is App app && !app.Dispatcher.HasShutdownStarted && !app.Dispatcher.HasShutdownFinished)
+                    {
+                        app.Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            if (app.MainWindow is MainWindow mw)
+                            {
+                                mw.WakeFromExternalSignal();
+                            }
+                        }));
+                    }
+                },
+                this,
+                Timeout.Infinite,
+                executeOnlyOnce: false);
 
             var settingsService = new SettingsService();
             StartupManager.SyncStartupPathIfEnabled(settingsService.CurrentSettings.StartWithWindows);
@@ -44,6 +74,12 @@ namespace WPMOverlay
 
         protected override void OnExit(ExitEventArgs e)
         {
+            _showSignalWaitHandle?.Unregister(null);
+            _showSignalWaitHandle = null;
+
+            _showSignalEvent?.Dispose();
+            _showSignalEvent = null;
+
             if (_singleInstanceMutex != null)
             {
                 if (_ownsMutex)
@@ -72,7 +108,7 @@ namespace WPMOverlay
 
         private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
         {
-            LogException("DispatcherUnhandledException", e.Exception);
+            AppLogger.LogError("DispatcherUnhandledException", e.Exception);
             CleanupOnCrash();
         }
 
@@ -80,14 +116,14 @@ namespace WPMOverlay
         {
             if (e.ExceptionObject is Exception ex)
             {
-                LogException("AppDomainUnhandledException", ex);
+                AppLogger.LogError("AppDomainUnhandledException", ex);
             }
             CleanupOnCrash();
         }
 
         private void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
         {
-            LogException("UnobservedTaskException", e.Exception);
+            AppLogger.LogError("UnobservedTaskException", e.Exception);
             e.SetObserved();
         }
 
@@ -97,35 +133,15 @@ namespace WPMOverlay
             {
                 if (MainWindow is MainWindow mainWin)
                 {
-                    mainWin.CleanupResources();
+                    if (mainWin.Dispatcher.CheckAccess())
+                    {
+                        mainWin.CleanupResources();
+                    }
+                    else
+                    {
+                        mainWin.CleanupNonUiResources();
+                    }
                 }
-            }
-            catch
-            {
-            }
-        }
-
-        private static void LogException(string source, Exception ex)
-        {
-            try
-            {
-                string folder = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "WPMOverlay");
-                if (!Directory.Exists(folder))
-                {
-                    Directory.CreateDirectory(folder);
-                }
-
-                string logPath = Path.Combine(folder, "error.log");
-                if (File.Exists(logPath) && new FileInfo(logPath).Length > MaxLogBytes)
-                {
-                    string archivePath = logPath + ".old";
-                    File.Move(logPath, archivePath, overwrite: true);
-                }
-
-                string entry = $"[{DateTime.UtcNow:O}] [{source}] {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex.StackTrace}{Environment.NewLine}{Environment.NewLine}";
-                File.AppendAllText(logPath, entry);
             }
             catch
             {

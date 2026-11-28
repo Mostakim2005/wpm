@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -12,7 +13,6 @@ using WpfApplication = System.Windows.Application;
 using WpfMessageBox = System.Windows.MessageBox;
 using WPMOverlay.Models;
 using WPMOverlay.Services;
-using Forms = System.Windows.Forms;
 
 namespace WPMOverlay.Views
 {
@@ -21,7 +21,6 @@ namespace WPMOverlay.Views
         private const int GWL_EXSTYLE = -20;
         private const int WS_EX_TRANSPARENT = 0x00000020;
         private const int WS_EX_NOACTIVATE = 0x08000000;
-        private const double EngineSessionIdleSeconds = 5.0;
 
         [DllImport("user32.dll", SetLastError = true)]
         private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -33,19 +32,25 @@ namespace WPMOverlay.Views
         private readonly DatabaseService _databaseService;
         private readonly SettingsService _settingsService;
         private readonly TypingEngine _typingEngine;
+        private readonly TrayIconService _trayService;
         private readonly DispatcherTimer _autoHideGraceTimer;
+        private readonly DispatcherTimer _lerpTimer;
 
-        private Forms.NotifyIcon? _trayIcon;
-        private Forms.ContextMenuStrip? _trayContextMenu;
-        private System.Drawing.Icon? _trayCustomIcon;
-        private string? _lastTrayText;
-
-        private bool _isHovered = false;
-        private bool _isExplicitlyHidden = false;
-        private bool _isDialogOpen = false;
-        private bool _isCleanedUp = false;
-        private bool? _lastActiveVisualState;
+        private bool _isHovered;
+        private bool _isExplicitlyHidden;
+        private bool _isDialogOpen;
+        private bool _isContextMenuOpen;
+        private bool _isCleanedUp;
+        private string? _lastStatusKey;
+        private long _lastObservedKeystrokeTicks;
         private IntPtr _hwnd = IntPtr.Zero;
+
+        // Smooth counter state (LiveWPM-inspired interpolation)
+        private double _target15s, _target30s, _target60s, _target5m, _targetTop, _targetAvg, _targetLast, _targetAcc = 100.0;
+        private double _disp15s, _disp30s, _disp60s, _disp5m, _dispTop, _dispAvg, _dispLast, _dispAcc = 100.0;
+        private int _rendered15s = -1, _rendered30s = -1, _rendered60s = -1, _rendered5m = -1;
+        private int _renderedTop = -1, _renderedAvg = -1, _renderedLast = -1, _renderedAcc = -1, _renderedMini = -1;
+        private bool _renderedMiniActive;
 
         private HistoryWindow? _activeHistoryWindow;
         private SettingsWindow? _activeSettingsWindow;
@@ -55,28 +60,43 @@ namespace WPMOverlay.Views
         private MetricsSnapshot _latestSnapshot;
         private int _metricsDispatchPending;
 
-        public MainWindow() : this(null)
+        public MainWindow() : this(null, null)
         {
         }
 
-        public MainWindow(SettingsService? settingsService)
+        public MainWindow(SettingsService? settingsService, DatabaseService? databaseService = null)
         {
             InitializeComponent();
 
             _keyboardHook = new KeyboardHook();
-            _databaseService = new DatabaseService();
+            _databaseService = databaseService ?? new DatabaseService();
             _settingsService = settingsService ?? new SettingsService();
-            _typingEngine = new TypingEngine(_keyboardHook, _databaseService, _settingsService);
+            _typingEngine = new TypingEngine(_keyboardHook, _databaseService, _settingsService, deferInitialSummary: true);
+
+            _trayService = new TrayIconService(action => Dispatcher.BeginInvoke(action));
+            _trayService.ToggleVisibilityRequested += ToggleOverlayVisibility;
+            _trayService.HistoryRequested += OpenHistoryWindow;
+            _trayService.SettingsRequested += OpenSettingsWindow;
+            _trayService.ToggleMiniModeRequested += ToggleMiniMode;
+            _trayService.ToggleClickThroughRequested += ToggleClickThroughMode;
+            _trayService.TogglePauseRequested += TogglePauseMode;
+            _trayService.ExitRequested += ExitApplication;
 
             _autoHideGraceTimer = new DispatcherTimer();
-            _autoHideGraceTimer.Tick += (s, e) =>
+            _autoHideGraceTimer.Tick += (_, _) =>
             {
                 _autoHideGraceTimer.Stop();
-                if (!_typingEngine.IsTypingActive && _settingsService.CurrentSettings.AutoHideEnabled && !_isHovered && !_isDialogOpen && !_isExplicitlyHidden)
+                if (_settingsService.CurrentSettings.AutoHideEnabled && !_isHovered && !_isDialogOpen && !_isContextMenuOpen && !_isExplicitlyHidden)
                 {
                     StartFadeOut();
                 }
             };
+
+            _lerpTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(50)
+            };
+            _lerpTimer.Tick += LerpTimer_Tick;
 
             ApplySettings(_settingsService.CurrentSettings);
 
@@ -84,6 +104,7 @@ namespace WPMOverlay.Views
             _typingEngine.MetricsUpdated += OnMetricsUpdated;
             _typingEngine.TypingStarted += OnTypingStarted;
             _typingEngine.TypingIdle += OnTypingIdle;
+            _keyboardHook.HotkeyPressed += OnGlobalHotkeyPressed;
 
             Loaded += MainWindow_Loaded;
             Closing += MainWindow_Closing;
@@ -97,6 +118,7 @@ namespace WPMOverlay.Views
             {
                 int exStyle = GetWindowLong(_hwnd, GWL_EXSTYLE);
                 SetWindowLong(_hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE);
+                UpdateWindowClickThroughState();
             }
         }
 
@@ -116,14 +138,32 @@ namespace WPMOverlay.Views
             }
         }
 
-        private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+        private void UpdateWindowClickThroughState()
         {
-            SetupTrayIcon();
+            bool fadedOut = Opacity < 0.05;
+            bool shouldBeClickThrough = _settingsService.CurrentSettings.ClickThroughEnabled || fadedOut;
+            SetClickThrough(shouldBeClickThrough);
+        }
+
+        private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
+        {
+            _trayService.Initialize();
+            SyncTrayAndMenuCheckStates();
             RestorePosition();
             _typingEngine.Start();
 
-            // Initial visual update from immutable snapshot (no UI-thread SQLite query)
+            // Render immediate snapshot, then query SQLite asynchronously so UI never blocks startup
             UpdateVisuals(_typingEngine.GetCurrentSnapshot());
+            TriggerAutoHideGracePeriod();
+
+            try
+            {
+                await Task.Run(() => _typingEngine.RefreshStatsSummary(forceSyncLastSession: true));
+            }
+            catch (Exception ex)
+            {
+                AppLogger.LogError("MainWindow.InitialSummaryLoad", ex);
+            }
         }
 
         private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -131,76 +171,38 @@ namespace WPMOverlay.Views
             CleanupResources();
         }
 
-        public void CleanupResources()
+        public void WakeFromExternalSignal()
+        {
+            if (_isCleanedUp) return;
+            _isExplicitlyHidden = false;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = _settingsService.CurrentSettings.WindowOpacity;
+            Show();
+            UpdateWindowClickThroughState();
+            TriggerAutoHideGracePeriod();
+        }
+
+        public void CleanupNonUiResources()
         {
             if (_isCleanedUp) return;
             _isCleanedUp = true;
 
-            _autoHideGraceTimer.Stop();
+            _keyboardHook.HotkeyPressed -= OnGlobalHotkeyPressed;
             _settingsService.SettingsUpdated -= OnSettingsUpdated;
             _typingEngine.MetricsUpdated -= OnMetricsUpdated;
             _typingEngine.TypingStarted -= OnTypingStarted;
             _typingEngine.TypingIdle -= OnTypingIdle;
-
             _typingEngine.Dispose();
-
-            if (_trayIcon != null)
-            {
-                _trayIcon.Visible = false;
-                _trayIcon.ContextMenuStrip = null;
-                _trayIcon.Dispose();
-                _trayIcon = null;
-            }
-
-            if (_trayContextMenu != null)
-            {
-                _trayContextMenu.Dispose();
-                _trayContextMenu = null;
-            }
-
-            if (_trayCustomIcon != null)
-            {
-                _trayCustomIcon.Dispose();
-                _trayCustomIcon = null;
-            }
         }
 
-        private void SetupTrayIcon()
+        public void CleanupResources()
         {
-            try
-            {
-                var iconUri = new Uri("pack://application:,,,/WPMOverlay;component/app_icon.ico");
-                var streamInfo = WpfApplication.GetResourceStream(iconUri);
-                if (streamInfo != null)
-                {
-                    using (streamInfo.Stream)
-                    {
-                        _trayCustomIcon = new System.Drawing.Icon(streamInfo.Stream);
-                    }
-                }
-            }
-            catch
-            {
-                _trayCustomIcon = null;
-            }
+            if (_isCleanedUp) return;
+            CleanupNonUiResources();
 
-            _trayIcon = new Forms.NotifyIcon
-            {
-                Icon = _trayCustomIcon ?? System.Drawing.SystemIcons.Application,
-                Text = "WPM Overlay - Typing Speed Tracker",
-                Visible = true
-            };
-            _lastTrayText = _trayIcon.Text;
-
-            _trayContextMenu = new Forms.ContextMenuStrip();
-            _trayContextMenu.Items.Add("Show / Hide Overlay", null, (s, e) => Dispatcher.BeginInvoke(new Action(ToggleOverlayVisibility)));
-            _trayContextMenu.Items.Add("History & Analytics", null, (s, e) => Dispatcher.BeginInvoke(new Action(OpenHistoryWindow)));
-            _trayContextMenu.Items.Add("Settings", null, (s, e) => Dispatcher.BeginInvoke(new Action(OpenSettingsWindow)));
-            _trayContextMenu.Items.Add("-");
-            _trayContextMenu.Items.Add("Exit", null, (s, e) => Dispatcher.BeginInvoke(new Action(ExitApplication)));
-
-            _trayIcon.ContextMenuStrip = _trayContextMenu;
-            _trayIcon.DoubleClick += (s, e) => Dispatcher.BeginInvoke(new Action(ToggleOverlayVisibility));
+            _autoHideGraceTimer.Stop();
+            _lerpTimer.Stop();
+            _trayService.Dispose();
         }
 
         private void RestorePosition()
@@ -219,8 +221,6 @@ namespace WPMOverlay.Views
                 double x = settings.PositionX.Value;
                 double y = settings.PositionY.Value;
 
-                // Clamp inside current virtual screen bounds (supports negative multi-monitor coordinates
-                // and recovers cleanly if a previously used monitor was disconnected)
                 double maxLeft = Math.Max(virtualLeft, virtualRight - width);
                 double maxTop = Math.Max(virtualTop, virtualBottom - height);
 
@@ -229,7 +229,6 @@ namespace WPMOverlay.Views
             }
             else
             {
-                // Default position: Top Right corner of the primary WorkArea (respects taskbar)
                 var workArea = SystemParameters.WorkArea;
                 Left = Math.Max(workArea.Left, workArea.Right - width - 40);
                 Top = workArea.Top + 40;
@@ -253,12 +252,27 @@ namespace WPMOverlay.Views
 
         private void ApplySettings(AppSettings s)
         {
-            // Apply dynamic design tokens to all open windows
             ThemeManager.ApplyTheme(s);
+            _keyboardHook.GlobalHotkeysEnabled = s.GlobalHotkeyEnabled;
 
-            // Apply scale
             HudScaleTransform.ScaleX = s.ScaleFactor;
             HudScaleTransform.ScaleY = s.ScaleFactor;
+
+            // Minimal Pill Mode vs Full Two-Column HUD
+            FullHudContainer.Visibility = s.MinimalMode ? Visibility.Collapsed : Visibility.Visible;
+            MiniPillContainer.Visibility = s.MinimalMode ? Visibility.Visible : Visibility.Collapsed;
+            CardBorder.Padding = s.MinimalMode ? new Thickness(12, 6, 12, 6) : new Thickness(12, 8, 12, 8);
+
+            // Suffix visibility
+            var suffixVis = s.ShowWpmSuffix ? Visibility.Visible : Visibility.Collapsed;
+            Unit15s.Visibility = suffixVis;
+            Unit30s.Visibility = suffixVis;
+            Unit60s.Visibility = suffixVis;
+            Unit5m.Visibility = suffixVis;
+            UnitTop.Visibility = suffixVis;
+            UnitAvg.Visibility = suffixVis;
+            UnitLast.Visibility = suffixVis;
+            MiniUnitWpm.Visibility = suffixVis;
 
             // Metric visibility
             Row15s.Visibility = s.Show15s ? Visibility.Visible : Visibility.Collapsed;
@@ -270,16 +284,15 @@ namespace WPMOverlay.Views
             RowAvg.Visibility = s.ShowAvg ? Visibility.Visible : Visibility.Collapsed;
             RowLast.Visibility = s.ShowLast ? Visibility.Visible : Visibility.Collapsed;
 
-            // Dynamically collapse empty columns and divider when all rows in a column are hidden
             bool hasLeft = s.Show15s || s.Show30s || s.Show60s || s.Show5m;
             bool hasRight = s.ShowTop || s.ShowAvg || s.ShowLast;
 
             LeftMetricsColumn.Visibility = hasLeft ? Visibility.Visible : Visibility.Collapsed;
-            LeftColDef.MinWidth = hasLeft ? 110 : 0;
+            LeftColDef.MinWidth = hasLeft ? 105 : 0;
             LeftMetricsColumn.Margin = hasLeft && hasRight ? new Thickness(0, 0, 10, 0) : new Thickness(0);
 
             RightMetricsColumn.Visibility = hasRight ? Visibility.Visible : Visibility.Collapsed;
-            RightColDef.MinWidth = hasRight ? 100 : 0;
+            RightColDef.MinWidth = hasRight ? 95 : 0;
             RightMetricsColumn.Margin = hasLeft && hasRight ? new Thickness(10, 0, 0, 0) : new Thickness(0);
 
             bool showDivider = hasLeft && hasRight;
@@ -287,15 +300,37 @@ namespace WPMOverlay.Views
             DividerColDef.Width = showDivider ? new GridLength(1) : new GridLength(0);
 
             Topmost = s.AlwaysOnTop;
-            MenuTopmost.IsChecked = s.AlwaysOnTop;
+            SyncTrayAndMenuCheckStates();
 
             if (!_isExplicitlyHidden)
             {
-                // Clear any HoldEnd Opacity animation clock before assigning local Opacity
                 BeginAnimation(OpacityProperty, null);
                 Opacity = s.WindowOpacity;
-                SetClickThrough(false);
+                UpdateWindowClickThroughState();
             }
+
+            if (!s.AutoHideEnabled)
+            {
+                _autoHideGraceTimer.Stop();
+            }
+            else if (IsLoaded && !_isExplicitlyHidden)
+            {
+                TriggerAutoHideGracePeriod();
+            }
+
+            // Re-render Mini/Full text immediately on mode changes
+            _renderedMini = -1;
+            RenderDisplayValues();
+        }
+
+        private void SyncTrayAndMenuCheckStates()
+        {
+            var s = _settingsService.CurrentSettings;
+            MenuTopmost.IsChecked = s.AlwaysOnTop;
+            MenuMiniMode.IsChecked = s.MinimalMode;
+            MenuClickThrough.IsChecked = s.ClickThroughEnabled;
+            MenuPause.IsChecked = _typingEngine.IsPaused;
+            _trayService.UpdateToggleStates(s.MinimalMode, s.ClickThroughEnabled, _typingEngine.IsPaused);
         }
 
         private void OnMetricsUpdated(MetricsSnapshot snapshot)
@@ -327,75 +362,177 @@ namespace WPMOverlay.Views
             var summary = snapshot.Summary ?? new StatsSummary();
             bool active = snapshot.IsTypingActive;
 
+            // Reset exact Auto-Hide countdown whenever a new keystroke was processed (supports 1–15s cleanly)
+            if (snapshot.LastKeystrokeTicks > 0 && snapshot.LastKeystrokeTicks != _lastObservedKeystrokeTicks)
+            {
+                _lastObservedKeystrokeTicks = snapshot.LastKeystrokeTicks;
+                if (_settingsService.CurrentSettings.AutoHideEnabled && !_isExplicitlyHidden)
+                {
+                    ResetAutoHideCountdown(_settingsService.CurrentSettings.AutoHideDelaySeconds);
+                }
+            }
+
             if (active)
             {
-                // Live typing active metrics
-                Value15s.Text = $"{Math.Round(snapshot.Current15sWpm)}";
-                Value30s.Text = $"{Math.Round(snapshot.Current30sWpm)}";
-                Value60s.Text = $"{Math.Round(snapshot.Current60sWpm)}";
-                Value5m.Text = $"{Math.Round(snapshot.Current5mWpm)}";
-
-                ValueTop.Text = $"{Math.Round(summary.AllTimeTopWpm)}";
-                ValueAvg.Text = $"{Math.Round(summary.OverallAvgWpm)}";
-                ValueLast.Text = $"{Math.Round(summary.LastSessionWpm)}";
-
-                AccuracyText.Text = $"{snapshot.CurrentAccuracy:F0}% Acc";
+                _target15s = snapshot.Current15sWpm;
+                _target30s = snapshot.Current30sWpm;
+                _target60s = snapshot.Current60sWpm;
+                _target5m = snapshot.Current5mWpm;
+                _targetTop = summary.AllTimeTopWpm;
+                _targetAvg = summary.OverallAvgWpm;
+                _targetLast = summary.LastSessionWpm;
+                _targetAcc = snapshot.CurrentAccuracy;
             }
             else
             {
-                // Idle state: RETENTION of last active session & sustained metrics!
                 double last15s = snapshot.LastFinished15sWpm > 0 ? snapshot.LastFinished15sWpm : summary.LastSession15sWpm;
                 double last30s = snapshot.LastFinished30sWpm > 0 ? snapshot.LastFinished30sWpm : summary.LastSession30sWpm;
                 double last60s = snapshot.LastFinished60sWpm > 0 ? snapshot.LastFinished60sWpm : summary.LastSession60sWpm;
                 double lastAvg = snapshot.LastFinishedAvgWpm > 0 ? snapshot.LastFinishedAvgWpm : summary.LastSessionWpm;
                 double last5m = snapshot.Current5mWpm > 0 ? snapshot.Current5mWpm : (snapshot.LastFinished5mWpm > 0 ? snapshot.LastFinished5mWpm : lastAvg);
+                double lastAcc = snapshot.LastFinishedAccuracy;
 
-                Value15s.Text = $"{Math.Round(last15s)}";
-                Value30s.Text = $"{Math.Round(last30s)}";
-                Value60s.Text = $"{Math.Round(last60s)}";
-                Value5m.Text = $"{Math.Round(last5m)}";
-
-                ValueTop.Text = $"{Math.Round(summary.AllTimeTopWpm)}";
-                ValueAvg.Text = $"{Math.Round(summary.OverallAvgWpm)}";
-                ValueLast.Text = $"{Math.Round(lastAvg)}";
-
-                AccuracyText.Text = $"{snapshot.LastFinishedAccuracy:F0}% Acc";
+                _target15s = last15s;
+                _target30s = last30s;
+                _target60s = last60s;
+                _target5m = last5m;
+                _targetTop = summary.AllTimeTopWpm;
+                _targetAvg = summary.OverallAvgWpm;
+                _targetLast = lastAvg;
+                _targetAcc = lastAcc;
             }
 
-            // Update status pill via DynamicResource tokens only on state transition (Trap 2, zero per-tick allocations)
-            if (_lastActiveVisualState != active)
+            _renderedMiniActive = active;
+
+            bool useSmooth = _settingsService.CurrentSettings.SmoothCounter && SystemParameters.ClientAreaAnimation;
+            if (useSmooth && !AreDisplayTargetsConverged())
             {
-                _lastActiveVisualState = active;
-                string token = active ? "AppHighlightBrush" : "AppAccentBrush";
+                if (!_lerpTimer.IsEnabled)
+                {
+                    _lerpTimer.Start();
+                }
+            }
+            else
+            {
+                SnapDisplayToTargets();
+                _lerpTimer.Stop();
+                RenderDisplayValues();
+            }
+
+            // Update status pill only on state transition
+            string statusKey = !snapshot.IsHookActive
+                ? "Error"
+                : snapshot.IsPaused
+                    ? "Paused"
+                    : active ? "Live" : "Last";
+
+            if (!string.Equals(_lastStatusKey, statusKey, StringComparison.Ordinal))
+            {
+                _lastStatusKey = statusKey;
+                string token = statusKey switch
+                {
+                    "Error" => "AppDangerBrush",
+                    "Paused" => "AppTextSecondaryBrush",
+                    "Live" => "AppHighlightBrush",
+                    _ => "AppAccentBrush"
+                };
+
                 StatusDot.SetResourceReference(Shape.FillProperty, token);
                 StatusText.SetResourceReference(TextBlock.ForegroundProperty, token);
-                StatusText.Text = active ? "Live" : "Last";
+                MiniStatusDot.SetResourceReference(Shape.FillProperty, token);
+                StatusText.Text = statusKey == "Error" ? "Hook Err" : statusKey;
             }
 
-            if (_trayIcon != null)
-            {
-                string trayText = $"WPM Overlay | Top: {Math.Round(summary.AllTimeTopWpm)} | Last: {Math.Round(summary.LastSessionWpm)}";
-                if (trayText.Length > 63)
-                {
-                    trayText = trayText[..63];
-                }
+            _trayService.UpdateTooltip(summary.AllTimeTopWpm, summary.LastSessionWpm, snapshot.IsPaused, snapshot.IsHookActive);
+        }
 
-                if (!string.Equals(_lastTrayText, trayText, StringComparison.Ordinal))
-                {
-                    _lastTrayText = trayText;
-                    _trayIcon.Text = trayText;
-                }
+        private void LerpTimer_Tick(object? sender, EventArgs e)
+        {
+            const double alpha = 0.28;
+            _disp15s += (_target15s - _disp15s) * alpha;
+            _disp30s += (_target30s - _disp30s) * alpha;
+            _disp60s += (_target60s - _disp60s) * alpha;
+            _disp5m += (_target5m - _disp5m) * alpha;
+            _dispTop += (_targetTop - _dispTop) * alpha;
+            _dispAvg += (_targetAvg - _dispAvg) * alpha;
+            _dispLast += (_targetLast - _dispLast) * alpha;
+            _dispAcc += (_targetAcc - _dispAcc) * alpha;
+
+            if (AreDisplayTargetsConverged())
+            {
+                SnapDisplayToTargets();
+                _lerpTimer.Stop();
+            }
+
+            RenderDisplayValues();
+        }
+
+        private bool AreDisplayTargetsConverged() =>
+            Math.Abs(_target15s - _disp15s) < 0.25 &&
+            Math.Abs(_target30s - _disp30s) < 0.25 &&
+            Math.Abs(_target60s - _disp60s) < 0.25 &&
+            Math.Abs(_target5m - _disp5m) < 0.25 &&
+            Math.Abs(_targetTop - _dispTop) < 0.25 &&
+            Math.Abs(_targetAvg - _dispAvg) < 0.25 &&
+            Math.Abs(_targetLast - _dispLast) < 0.25 &&
+            Math.Abs(_targetAcc - _dispAcc) < 0.25;
+
+        private void SnapDisplayToTargets()
+        {
+            _disp15s = _target15s;
+            _disp30s = _target30s;
+            _disp60s = _target60s;
+            _disp5m = _target5m;
+            _dispTop = _targetTop;
+            _dispAvg = _targetAvg;
+            _dispLast = _targetLast;
+            _dispAcc = _targetAcc;
+        }
+
+        private void RenderDisplayValues()
+        {
+            int v15 = (int)Math.Round(_disp15s);
+            int v30 = (int)Math.Round(_disp30s);
+            int v60 = (int)Math.Round(_disp60s);
+            int v5m = (int)Math.Round(_disp5m);
+            int vTop = (int)Math.Round(_dispTop);
+            int vAvg = (int)Math.Round(_dispAvg);
+            int vLast = (int)Math.Round(_dispLast);
+            int vAcc = (int)Math.Round(_dispAcc);
+
+            if (v15 != _rendered15s) { _rendered15s = v15; Value15s.Text = v15.ToString(); }
+            if (v30 != _rendered30s) { _rendered30s = v30; Value30s.Text = v30.ToString(); }
+            if (v60 != _rendered60s) { _rendered60s = v60; Value60s.Text = v60.ToString(); }
+            if (v5m != _rendered5m) { _rendered5m = v5m; Value5m.Text = v5m.ToString(); }
+            if (vTop != _renderedTop) { _renderedTop = vTop; ValueTop.Text = vTop.ToString(); }
+            if (vAvg != _renderedAvg) { _renderedAvg = vAvg; ValueAvg.Text = vAvg.ToString(); }
+            if (vLast != _renderedLast) { _renderedLast = vLast; ValueLast.Text = vLast.ToString(); }
+            if (vAcc != _renderedAcc) { _renderedAcc = vAcc; AccuracyText.Text = $"{vAcc}% Acc"; }
+
+            int vMini = _renderedMiniActive ? v15 : vLast;
+            if (vMini != _renderedMini)
+            {
+                _renderedMini = vMini;
+                MiniValueWpm.Text = vMini.ToString();
             }
         }
 
         private void StartFadeIn()
         {
             if (_isExplicitlyHidden) return;
-            SetClickThrough(false);
+            UpdateWindowClickThroughState();
+
+            double targetOpacity = _settingsService.CurrentSettings.WindowOpacity;
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                BeginAnimation(OpacityProperty, null);
+                Opacity = targetOpacity;
+                return;
+            }
 
             var anim = new DoubleAnimation
             {
-                To = _settingsService.CurrentSettings.WindowOpacity,
+                To = targetOpacity,
                 Duration = TimeSpan.FromMilliseconds(200),
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }
             };
@@ -404,43 +541,59 @@ namespace WPMOverlay.Views
 
         private void StartFadeOut()
         {
-            if (_isExplicitlyHidden || _isHovered || _isDialogOpen) return;
-            if (_settingsService.CurrentSettings.AutoHideEnabled)
+            if (_isExplicitlyHidden || _isHovered || _isDialogOpen || _isContextMenuOpen) return;
+            if (!_settingsService.CurrentSettings.AutoHideEnabled) return;
+
+            if (!SystemParameters.ClientAreaAnimation)
             {
-                var anim = new DoubleAnimation
-                {
-                    To = 0.0,
-                    Duration = TimeSpan.FromMilliseconds(600),
-                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-                };
-                anim.Completed += (s, e) =>
-                {
-                    if (!_typingEngine.IsTypingActive && !_isHovered && !_isDialogOpen && !_isExplicitlyHidden && Opacity < 0.05)
-                    {
-                        SetClickThrough(true);
-                    }
-                };
-                BeginAnimation(OpacityProperty, anim);
+                BeginAnimation(OpacityProperty, null);
+                Opacity = 0.0;
+                SetClickThrough(true);
+                return;
             }
+
+            var anim = new DoubleAnimation
+            {
+                To = 0.0,
+                Duration = TimeSpan.FromMilliseconds(600),
+                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
+            };
+            anim.Completed += (_, _) =>
+            {
+                if (!_isHovered && !_isDialogOpen && !_isContextMenuOpen && !_isExplicitlyHidden && Opacity < 0.05)
+                {
+                    SetClickThrough(true);
+                }
+            };
+            BeginAnimation(OpacityProperty, anim);
+        }
+
+        private void ResetAutoHideCountdown(double delaySec)
+        {
+            if (_isHovered || _isDialogOpen || _isContextMenuOpen || _isExplicitlyHidden || !_settingsService.CurrentSettings.AutoHideEnabled)
+            {
+                return;
+            }
+
+            _autoHideGraceTimer.Stop();
+            _autoHideGraceTimer.Interval = TimeSpan.FromSeconds(Math.Max(0.5, delaySec));
+            _autoHideGraceTimer.Start();
         }
 
         private void TriggerAutoHideGracePeriod(double? overrideDelaySeconds = null)
         {
-            if (_isHovered || _isDialogOpen || _isExplicitlyHidden || !_settingsService.CurrentSettings.AutoHideEnabled) return;
+            if (_isHovered || _isDialogOpen || _isContextMenuOpen || _isExplicitlyHidden || !_settingsService.CurrentSettings.AutoHideEnabled) return;
 
-            if (!_typingEngine.IsTypingActive)
+            double delaySec = overrideDelaySeconds ?? _settingsService.CurrentSettings.AutoHideDelaySeconds;
+            if (delaySec <= 0)
             {
-                double delaySec = overrideDelaySeconds ?? _settingsService.CurrentSettings.AutoHideDelaySeconds;
-                if (delaySec <= 0)
-                {
-                    StartFadeOut();
-                    return;
-                }
-
-                _autoHideGraceTimer.Stop();
-                _autoHideGraceTimer.Interval = TimeSpan.FromSeconds(delaySec);
-                _autoHideGraceTimer.Start();
+                StartFadeOut();
+                return;
             }
+
+            _autoHideGraceTimer.Stop();
+            _autoHideGraceTimer.Interval = TimeSpan.FromSeconds(delaySec);
+            _autoHideGraceTimer.Start();
         }
 
         private void OnTypingStarted()
@@ -448,8 +601,11 @@ namespace WPMOverlay.Views
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                _autoHideGraceTimer.Stop();
                 StartFadeIn();
+                if (_settingsService.CurrentSettings.AutoHideEnabled)
+                {
+                    ResetAutoHideCountdown(_settingsService.CurrentSettings.AutoHideDelaySeconds);
+                }
             }), DispatcherPriority.Normal);
         }
 
@@ -458,10 +614,32 @@ namespace WPMOverlay.Views
             if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                double configuredDelay = _settingsService.CurrentSettings.AutoHideDelaySeconds;
-                double remainingDelay = configuredDelay - EngineSessionIdleSeconds;
-                TriggerAutoHideGracePeriod(remainingDelay);
+                // Start grace timer only if not already counting down from recent keystrokes
+                if (!_autoHideGraceTimer.IsEnabled && Opacity > 0.05)
+                {
+                    TriggerAutoHideGracePeriod();
+                }
             }), DispatcherPriority.Background);
+        }
+
+        private void OnGlobalHotkeyPressed(GlobalHotkeyAction action)
+        {
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                switch (action)
+                {
+                    case GlobalHotkeyAction.ToggleOverlay:
+                        ToggleOverlayVisibility();
+                        break;
+                    case GlobalHotkeyAction.TogglePause:
+                        TogglePauseMode();
+                        break;
+                    case GlobalHotkeyAction.ToggleClickThrough:
+                        ToggleClickThroughMode();
+                        break;
+                }
+            }));
         }
 
         private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -484,13 +662,31 @@ namespace WPMOverlay.Views
             OverlayContextMenu.IsOpen = true;
         }
 
+        private void OverlayContextMenu_Opened(object sender, RoutedEventArgs e)
+        {
+            _isContextMenuOpen = true;
+            _autoHideGraceTimer.Stop();
+            SyncTrayAndMenuCheckStates();
+            if (!_isExplicitlyHidden)
+            {
+                BeginAnimation(OpacityProperty, null);
+                Opacity = _settingsService.CurrentSettings.WindowOpacity;
+            }
+        }
+
+        private void OverlayContextMenu_Closed(object sender, RoutedEventArgs e)
+        {
+            _isContextMenuOpen = false;
+            TriggerAutoHideGracePeriod();
+        }
+
         private void Window_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
         {
             _isHovered = true;
             _autoHideGraceTimer.Stop();
             if (!_isExplicitlyHidden)
             {
-                SetClickThrough(false);
+                UpdateWindowClickThroughState();
                 BeginAnimation(OpacityProperty, null);
                 Opacity = _settingsService.CurrentSettings.WindowOpacity;
             }
@@ -513,21 +709,36 @@ namespace WPMOverlay.Views
             }
             else
             {
-                SetClickThrough(false);
                 BeginAnimation(OpacityProperty, null);
                 Opacity = _settingsService.CurrentSettings.WindowOpacity;
                 Show();
+                UpdateWindowClickThroughState();
                 TriggerAutoHideGracePeriod();
             }
         }
 
+        private void ToggleMiniMode()
+        {
+            _settingsService.UpdateSettings(s => s.MinimalMode = !s.MinimalMode);
+        }
+
+        private void ToggleClickThroughMode()
+        {
+            _settingsService.UpdateSettings(s => s.ClickThroughEnabled = !s.ClickThroughEnabled);
+        }
+
+        private void TogglePauseMode()
+        {
+            _typingEngine.SetPaused(!_typingEngine.IsPaused);
+            SyncTrayAndMenuCheckStates();
+        }
+
         private void MenuHistory_Click(object sender, RoutedEventArgs e) => OpenHistoryWindow();
         private void MenuSettings_Click(object sender, RoutedEventArgs e) => OpenSettingsWindow();
-
-        private void MenuReset_Click(object sender, RoutedEventArgs e)
-        {
-            _typingEngine.ResetSession();
-        }
+        private void MenuMiniMode_Click(object sender, RoutedEventArgs e) => ToggleMiniMode();
+        private void MenuClickThrough_Click(object sender, RoutedEventArgs e) => ToggleClickThroughMode();
+        private void MenuPause_Click(object sender, RoutedEventArgs e) => TogglePauseMode();
+        private void MenuReset_Click(object sender, RoutedEventArgs e) => _typingEngine.ResetSession();
 
         private void MenuTopmost_Click(object sender, RoutedEventArgs e)
         {
@@ -575,13 +786,14 @@ namespace WPMOverlay.Views
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error opening history window: {ex}");
+                AppLogger.LogError("MainWindow.OpenHistoryWindow", ex);
                 WpfMessageBox.Show($"Failed to open History: {ex.Message}", "History Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
                 _activeHistoryWindow = null;
                 _isDialogOpen = false;
+                UpdateWindowClickThroughState();
                 TriggerAutoHideGracePeriod();
             }
         }
@@ -599,7 +811,6 @@ namespace WPMOverlay.Views
                 _isDialogOpen = true;
                 _autoHideGraceTimer.Stop();
 
-                // Stop any ongoing fade-out and guarantee overlay is visible while configuring
                 if (!_isExplicitlyHidden)
                 {
                     SetClickThrough(false);
@@ -625,13 +836,14 @@ namespace WPMOverlay.Views
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Error opening settings window: {ex}");
+                AppLogger.LogError("MainWindow.OpenSettingsWindow", ex);
                 WpfMessageBox.Show($"Failed to open Settings: {ex.Message}", "Settings Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
                 _activeSettingsWindow = null;
                 _isDialogOpen = false;
+                UpdateWindowClickThroughState();
                 TriggerAutoHideGracePeriod();
             }
         }

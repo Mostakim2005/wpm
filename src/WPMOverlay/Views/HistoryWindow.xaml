@@ -3,14 +3,24 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Typing History &amp; Analytics"
         Icon="pack://application:,,,/WPMOverlay;component/app_icon.ico"
-        Height="560" Width="840"
+        Height="600" Width="880"
+        MinHeight="460" MinWidth="720"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppWindowBackgroundBrush}"
         Foreground="{DynamicResource AppTextPrimaryBrush}"
         FontFamily="Segoe UI">
 
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/WPMOverlay;component/Styles/SharedStyles.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
     <Grid Margin="20">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -18,20 +28,17 @@
         </Grid.RowDefinitions>
 
         <!-- Header -->
-        <Grid Grid.Row="0" Margin="0,0,0,16">
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="📊" FontSize="22" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                <TextBlock Text="Typing Performance History" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AppAccentBrush}" VerticalAlignment="Center"/>
-            </StackPanel>
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="Typing Performance History" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource AppAccentBrush}" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button x:Name="BtnExportCsv" Content="📥 Export CSV" Click="ExportCsv_Click" Padding="12,6" Margin="0,0,8,0" Background="{DynamicResource AppSurfaceElevatedBrush}" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Cursor="Hand"/>
-                <Button x:Name="BtnRefresh" Content="🔄 Refresh" Click="Refresh_Click" Padding="12,6" Background="{DynamicResource AppSurfaceElevatedBrush}" Foreground="{DynamicResource AppTextSecondaryBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Cursor="Hand"/>
+                <Button x:Name="BtnBackupDb" Content="Backup DB" Click="BackupDb_Click" Padding="12,6" Margin="0,0,8,0" Foreground="{DynamicResource AppTextPrimaryBrush}" ToolTip="Save a clean snapshot of typing_history.db"/>
+                <Button x:Name="BtnExportCsv" Content="Export CSV" Click="ExportCsv_Click" Padding="12,6" Margin="0,0,8,0" Foreground="{DynamicResource AppAccentBrush}" BorderBrush="{DynamicResource AppAccentBrush}"/>
+                <Button x:Name="BtnRefresh" Content="Refresh" Click="Refresh_Click" Padding="12,6" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
             </StackPanel>
         </Grid>
 
         <!-- KPI Summary Cards -->
-        <UniformGrid Grid.Row="1" Columns="5" Margin="0,0,0,16">
-            <!-- All-Time Top -->
+        <UniformGrid Grid.Row="1" Columns="5" Margin="0,0,0,12">
             <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppAccentBrush}" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="4">
                 <StackPanel>
                     <TextBlock Text="ALL-TIME TOP" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
@@ -39,7 +46,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Today's Top -->
             <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppHighlightBrush}" BorderThickness="1.5" CornerRadius="8" Padding="12,10" Margin="4">
                 <StackPanel>
                     <TextBlock Text="TODAY'S TOP" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
@@ -47,7 +53,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Lifetime Average -->
             <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="4">
                 <StackPanel>
                     <TextBlock Text="LIFETIME AVG" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
@@ -55,7 +60,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Total Words -->
             <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="4">
                 <StackPanel>
                     <TextBlock Text="TOTAL WORDS" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
@@ -63,7 +67,6 @@
                 </StackPanel>
             </Border>
 
-            <!-- Total Sessions -->
             <Border Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="4">
                 <StackPanel>
                     <TextBlock Text="TOTAL SESSIONS" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
@@ -72,79 +75,122 @@
             </Border>
         </UniformGrid>
 
-        <!-- DataGrid of Sessions -->
-        <Border Grid.Row="2" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="2">
-            <DataGrid x:Name="GridSessions"
-                      AutoGenerateColumns="False"
-                      IsReadOnly="True"
-                      Background="Transparent"
-                      Foreground="{DynamicResource AppTextPrimaryBrush}"
-                      BorderThickness="0"
-                      GridLinesVisibility="Horizontal"
-                      HorizontalGridLinesBrush="{DynamicResource AppBorderBrush}"
-                      RowBackground="{DynamicResource AppSurfaceBrush}"
-                      AlternatingRowBackground="{DynamicResource AppSurfaceElevatedBrush}"
-                      HeadersVisibility="Column"
-                      CanUserResizeRows="False"
-                      SelectionMode="Extended"
-                      EnableRowVirtualization="True"
-                      VirtualizingPanel.IsVirtualizing="True"
-                      VirtualizingPanel.VirtualizationMode="Recycling"
-                      PreviewKeyDown="GridSessions_PreviewKeyDown">
+        <!-- Search & Date Filter Toolbar -->
+        <Grid Grid.Row="2" Margin="4,0,4,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="170"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="130"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
 
-                <!-- Row Context Menu for deleting individual entries -->
-                <DataGrid.ContextMenu>
-                    <ContextMenu Background="{DynamicResource AppSurfaceBrush}" Foreground="{DynamicResource AppTextPrimaryBrush}" BorderBrush="{DynamicResource AppBorderBrush}">
-                        <MenuItem Header="🗑️ Delete Selected Entry" Click="DeleteSelected_Click" FontWeight="SemiBold"/>
-                        <Separator/>
-                        <MenuItem Header="🔄 Refresh List" Click="Refresh_Click"/>
-                    </ContextMenu>
-                </DataGrid.ContextMenu>
+            <ComboBox Grid.Column="0" x:Name="CmbDateFilter" Style="{StaticResource DynamicComboBoxStyle}" SelectionChanged="FilterControl_Changed" AutomationProperties.Name="Date Range Filter">
+                <ComboBoxItem Content="All Time" Tag="All" IsSelected="True"/>
+                <ComboBoxItem Content="Today" Tag="Today"/>
+                <ComboBoxItem Content="Last 7 Days" Tag="7d"/>
+                <ComboBoxItem Content="Last 30 Days" Tag="30d"/>
+            </ComboBox>
 
-                <DataGrid.Resources>
-                    <Style TargetType="{x:Type DataGridColumnHeader}">
-                        <Setter Property="Background" Value="{DynamicResource AppSurfaceElevatedBrush}"/>
-                        <Setter Property="Foreground" Value="{DynamicResource AppTextSecondaryBrush}"/>
-                        <Setter Property="FontWeight" Value="SemiBold"/>
-                        <Setter Property="Padding" Value="10,8"/>
-                        <Setter Property="BorderThickness" Value="0,0,0,1"/>
-                        <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}"/>
-                    </Style>
-                    <Style TargetType="{x:Type DataGridCell}">
-                        <Setter Property="Padding" Value="10,6"/>
-                        <Setter Property="BorderThickness" Value="0"/>
-                        <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}"/>
-                        <Style.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource AppAccentBrush}"/>
-                                <Setter Property="Foreground" Value="{DynamicResource AppTextOnAccentBrush}"/>
-                            </Trigger>
-                        </Style.Triggers>
-                    </Style>
-                </DataGrid.Resources>
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Date &amp; Time" Binding="{Binding FormattedDate}" SortMemberPath="StartedAt" Width="160"/>
-                    <DataGridTextColumn Header="Duration" Binding="{Binding FormattedDuration}" SortMemberPath="DurationSeconds" Width="80"/>
-                    <DataGridTextColumn Header="Keystrokes" Binding="{Binding GrossKeystrokes}" Width="85"/>
-                    <DataGridTextColumn Header="Backspaces" Binding="{Binding Backspaces}" Width="85"/>
-                    <DataGridTextColumn Header="Accuracy" Binding="{Binding FormattedAccuracy}" SortMemberPath="AccuracyPercent" Width="85"/>
-                    <DataGridTextColumn Header="Net Words" Binding="{Binding NetWords, StringFormat={}{0:F1}}" Width="85"/>
-                    <DataGridTextColumn Header="Avg WPM" Binding="{Binding FormattedAvgWpm}" SortMemberPath="AvgWpm" Width="100"/>
-                    <DataGridTextColumn Header="Peak WPM" Binding="{Binding FormattedPeakWpm}" SortMemberPath="PeakWpm" Width="*"/>
-                </DataGrid.Columns>
-            </DataGrid>
+            <TextBox Grid.Column="2" x:Name="TxtMinWpmFilter" TextChanged="FilterText_Changed" AutomationProperties.Name="Minimum Average WPM Filter" ToolTip="Filter sessions with Avg WPM at or above this number (e.g. 50)"/>
+
+            <TextBlock Grid.Column="2" x:Name="TxtMinWpmPlaceholder" Text="Min WPM..." IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+
+            <Grid Grid.Column="4">
+                <TextBox x:Name="TxtSearchFilter" TextChanged="FilterText_Changed" AutomationProperties.Name="Search Sessions by Date or Speed" ToolTip="Filter loaded sessions by date, speed, or duration"/>
+                <TextBlock x:Name="TxtSearchPlaceholder" Text="Search loaded sessions (e.g. 2026-11, 80 WPM)..." IsHitTestVisible="False" VerticalAlignment="Center" Margin="10,0,0,0" Foreground="{DynamicResource AppTextSecondaryBrush}" FontSize="12"/>
+            </Grid>
+
+            <StackPanel Grid.Column="5" Orientation="Horizontal" Margin="10,0,0,0">
+                <Button x:Name="BtnClearFilters" Content="Reset Filters" Click="ClearFilters_Click" Padding="10,5" Margin="0,0,8,0" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
+                <Button x:Name="BtnLoadMore" Content="Load More (+250)" Click="LoadMore_Click" Padding="10,5" Foreground="{DynamicResource AppAccentBrush}" Visibility="Collapsed"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- DataGrid of Sessions + Empty State -->
+        <Border Grid.Row="3" Background="{DynamicResource AppSurfaceBrush}" BorderBrush="{DynamicResource AppBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="2">
+            <Grid>
+                <DataGrid x:Name="GridSessions"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          Background="Transparent"
+                          Foreground="{DynamicResource AppTextPrimaryBrush}"
+                          BorderThickness="0"
+                          GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="{DynamicResource AppBorderBrush}"
+                          RowBackground="{DynamicResource AppSurfaceBrush}"
+                          AlternatingRowBackground="{DynamicResource AppSurfaceElevatedBrush}"
+                          HeadersVisibility="Column"
+                          CanUserResizeRows="False"
+                          SelectionMode="Extended"
+                          EnableRowVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          PreviewKeyDown="GridSessions_PreviewKeyDown">
+
+                    <DataGrid.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="Delete Selected Entry" Click="DeleteSelected_Click" FontWeight="SemiBold"/>
+                            <Separator/>
+                            <MenuItem Header="Refresh List" Click="Refresh_Click"/>
+                        </ContextMenu>
+                    </DataGrid.ContextMenu>
+
+                    <DataGrid.Resources>
+                        <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="Transparent"/>
+                        <Style TargetType="{x:Type DataGridColumnHeader}">
+                            <Setter Property="Background" Value="{DynamicResource AppSurfaceElevatedBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AppTextSecondaryBrush}"/>
+                            <Setter Property="FontWeight" Value="SemiBold"/>
+                            <Setter Property="Padding" Value="10,8"/>
+                            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}"/>
+                        </Style>
+                        <Style TargetType="{x:Type DataGridCell}">
+                            <Setter Property="Padding" Value="10,6"/>
+                            <Setter Property="BorderThickness" Value="0"/>
+                            <Setter Property="Foreground" Value="{DynamicResource AppTextPrimaryBrush}"/>
+                            <Style.Triggers>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource AppAccentBrush}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource AppTextOnAccentBrush}"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.Resources>
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Date &amp; Time" Binding="{Binding FormattedDate}" SortMemberPath="StartedAt" Width="160"/>
+                        <DataGridTextColumn Header="Duration" Binding="{Binding FormattedDuration}" SortMemberPath="DurationSeconds" Width="80"/>
+                        <DataGridTextColumn Header="Keystrokes" Binding="{Binding GrossKeystrokes}" Width="85"/>
+                        <DataGridTextColumn Header="Backspaces" Binding="{Binding Backspaces}" Width="85"/>
+                        <DataGridTextColumn Header="Accuracy" Binding="{Binding FormattedAccuracy}" SortMemberPath="AccuracyPercent" Width="85"/>
+                        <DataGridTextColumn Header="Net Words" Binding="{Binding NetWords, StringFormat={}{0:F1}}" Width="85"/>
+                        <DataGridTextColumn Header="Avg WPM" Binding="{Binding FormattedAvgWpm}" SortMemberPath="AvgWpm" Width="100"/>
+                        <DataGridTextColumn Header="Peak WPM" Binding="{Binding FormattedPeakWpm}" SortMemberPath="PeakWpm" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Empty State Overlay -->
+                <StackPanel x:Name="EmptyStatePanel"
+                            VerticalAlignment="Center"
+                            HorizontalAlignment="Center"
+                            Visibility="Collapsed"
+                            Margin="24">
+                    <TextBlock Text="No typing sessions found" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource AppTextPrimaryBrush}" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="TxtEmptyReason" Text="Type anywhere in Windows for at least 1.5 seconds to record your first session." FontSize="12.5" Foreground="{DynamicResource AppTextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Grid>
         </Border>
 
         <!-- Bottom Controls -->
-        <Grid Grid.Row="3" Margin="0,14,0,0">
-            <!-- Left Side Actions: Delete Selected and Clear All -->
+        <Grid Grid.Row="4" Margin="0,14,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
-                <Button x:Name="BtnDeleteSelected" Content="🗑️ Delete Selected Entry" Click="DeleteSelected_Click" Padding="14,6" Margin="0,0,10,0" Background="{DynamicResource AppSurfaceElevatedBrush}" Foreground="{DynamicResource AppDangerBrush}" BorderBrush="{DynamicResource AppDangerBrush}" Cursor="Hand" FontWeight="SemiBold" ToolTip="Permanently remove selected session records (e.g. accidental key mashing tests)"/>
-                <Button x:Name="BtnClearHistory" Content="Clear All History" Click="ClearHistory_Click" Padding="12,6" Background="{DynamicResource AppSurfaceElevatedBrush}" Foreground="{DynamicResource AppTextSecondaryBrush}" BorderBrush="{DynamicResource AppBorderBrush}" Cursor="Hand"/>
+                <Button x:Name="BtnDeleteSelected" Content="Delete Selected Entry" Click="DeleteSelected_Click" Padding="14,6" Margin="0,0,10,0" Foreground="{DynamicResource AppDangerBrush}" BorderBrush="{DynamicResource AppDangerBrush}" FontWeight="SemiBold" ToolTip="Permanently remove selected session records"/>
+                <Button x:Name="BtnClearHistory" Content="Clear All History" Click="ClearHistory_Click" Padding="12,6" Foreground="{DynamicResource AppTextSecondaryBrush}"/>
             </StackPanel>
 
-            <!-- Right Side Action: Close -->
-            <Button Content="Close" Click="Close_Click" HorizontalAlignment="Right" Padding="20,6" Background="{DynamicResource AppAccentBrush}" Foreground="{DynamicResource AppTextOnAccentBrush}" BorderBrush="{DynamicResource AppAccentBrush}" Cursor="Hand" FontWeight="SemiBold"/>
+            <Button Content="Close" IsCancel="True" Click="Close_Click" HorizontalAlignment="Right" Padding="20,6" Background="{DynamicResource AppAccentBrush}" Foreground="{DynamicResource AppTextOnAccentBrush}" BorderBrush="{DynamicResource AppAccentBrush}" FontWeight="SemiBold"/>
         </Grid>
     </Grid>
 </Window>
