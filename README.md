@@ -108,7 +108,7 @@ Open `preview/visual-guide.html` in any browser for the visual guide.
 
 ## How Releases Work
 
-Pushing a tag such as `v1.4.0` runs the release workflow on `windows-latest`. It restores, tests, publishes both a self-contained `Portable.exe` and a lightweight `FrameworkDependent.exe`, and attaches them with `SHA256SUMS.txt` to the GitHub Release. Compiled binaries are intentionally kept out of git.
+Pushing a tag such as `v1.5.0` runs the release workflow on `windows-latest`. It restores, tests, publishes both a self-contained `Portable.exe` and a lightweight `FrameworkDependent.exe`, and attaches them with `SHA256SUMS.txt` to the GitHub Release. Compiled binaries are intentionally kept out of git.
 
 ## Contributing
 
