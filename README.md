@@ -19,7 +19,7 @@ WPM Overlay runs quietly in the background, watches your keystrokes through a na
 - **Records and retention** — Top, Avg, and Last values (including last accuracy) stay on screen when you stop typing instead of resetting to zero.
 - **Anti-spam filter** — held keys, hardware chatter, keyboard mashing, and two-key oscillation never inflate your records.
 - **Auto-hide with exact grace period** — pops in when you type and fades out after your configured `1`–`15` second delay.
-- **Local history dashboard** — five KPI cards, date-range and min-WPM search filters, paginated table, selective deletion, clear-all, SQLite backup, and CSV export.
+- **Local history dashboard** — five KPI cards, date-range and min-WPM search filters, load-more table, selective deletion, clear-all, SQLite backup, and CSV export.
 - **Nine WCAG AA themes + custom hex** — contrast-verified presets, tokenized controls across light and dark modes, and GUI color pickers.
 - **Tray control and optional auto-start** — manage the app from the system tray and launch it with Windows.
 - **Portable or lightweight release** — download either the self-contained single-file `.exe` (no runtime needed) or the compact framework-dependent `.exe` (requires .NET 8 Desktop Runtime).
@@ -82,8 +82,9 @@ WPM Overlay makes no network requests. History is stored in a local SQLite datab
 | Document | What it covers |
 | --- | --- |
 | [PRODUCT.md](docs/PRODUCT.md) | User intent, active features, verification tests, and wishlist. |
-| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System map, tech-stack rationale, subsystems, verification, and extension recipes. |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | System map, tech-stack rationale, subsystems, feature flows, and extension recipes. |
 | [DECISIONS_AND_TRAPS.md](docs/DECISIONS_AND_TRAPS.md) | Why choices were made, what failed, and code invariants that must not be broken. |
+| [engineering-traps.md](docs/modules/engineering-traps.md) | Detailed strict rules and protected anchors for every engineering landmine. |
 | [visual-guide.html](preview/visual-guide.html) | Interactive browser dashboard of intent, architecture, decisions, and landmines. |
 
 Open `preview/visual-guide.html` in any browser for the visual guide.
@@ -93,6 +94,7 @@ Open `preview/visual-guide.html` in any browser for the visual guide.
 ```text
 .
 ├── docs/                       # Search-first Product, Architecture, Decisions & Traps
+│   └── modules/                # Detailed engineering trap rules and protected anchors
 ├── preview/                    # Interactive HTML visual guide
 ├── src/WPMOverlay/             # C# / .NET 8 WPF application
 │   ├── Models/                 # Settings, sessions, summaries, keystrokes

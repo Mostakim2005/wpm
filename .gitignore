@@ -4,6 +4,10 @@ obj/
 artifacts/
 TestResults/
 
+# Local CI output and patch-ready failure reports
+.ci-logs/
+.ci-report/
+
 # IDE and user files
 .vs/
 .idea/
